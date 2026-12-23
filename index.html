@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>SyncWave · Watch together</title>
-<meta name="sw-build" content="15">
+<meta name="sw-build" content="16">
 <script>try{document.documentElement.classList.toggle('night',localStorage.getItem('waveNight')==='1')}catch{}</script>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./wave-192.png">
@@ -839,7 +839,7 @@
 
     /* ─── DESKTOP ≥768px ──────────────────────────────────────── */
   </style>
-<link rel="stylesheet" href="theme.css?v=stage15"></head>
+<link rel="stylesheet" href="theme.css?v=stage16"></head>
 <body class="lobby">
 <div id="waveIntro" role="status"><span class="waveLoader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><strong>SyncWave</strong><span>Loading…</span></div>
 <script>
@@ -1087,11 +1087,10 @@
       </button>
       <div class="header-title">SyncWave</div>
       <div class="header-right"><button type="button" class="lightSwitch" aria-label="Night mode"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/><g><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg></button>
-        <button type="button" class="viewer-chip" id="viewerChip" title="People and host controls" aria-haspopup="dialog">
+        <div class="viewer-chip" id="viewerChip">
           <svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
           <span id="headerViewerCount">0</span> watching
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
-        </button>
+        </div>
         <div class="role-badge hidden" id="roleBadge">Host</div>
       </div>
     </header>
@@ -1102,16 +1101,6 @@
       <button class="room-bar-copy" id="roomBarCopy" title="Copy invite link">Invite</button>
       <span id="activeUserChip" hidden></span>
     </div>
-    <dialog class="people" id="peopleDialog" aria-labelledby="peopleTitle">
-      <header><h2 id="peopleTitle">In this room</h2><button id="peopleClose" aria-label="Close">×</button></header>
-      <ul id="roomPeople"></ul><p id="peopleNote"></p>
-    </dialog>
-    <dialog class="people" id="confirmHost" aria-labelledby="handoffTitle">
-      <h2 id="handoffTitle">Transfer control?</h2>
-      <p><strong id="handoffName"></strong> will control playback, the queue, guest approvals and Concert Mode. You’ll stay as a guest.</p>
-      <p role="alert" id="handoffProblem"></p>
-      <footer><button id="cancelTransfer" autofocus>Cancel</button><button id="doTransfer">Make host</button></footer>
-    </dialog>
     <!-- Scrollable content -->
     <div class="scroll-body" id="scrollBody"><section class="screen">
 
@@ -1119,8 +1108,6 @@
       <div class="video-section">
         <div class="video-wrap" id="videoWrap">
           <div id="player"></div><button class="shrink" type="button" onclick="this.parentElement.classList.remove('expanded')">Exit fullscreen</button>
-          <video id="roomMedia" playsinline preload="auto" hidden></video>
-          <div id="audioArt" hidden aria-hidden="true"><div class="mini-vinyl"></div></div>
           <div id="playerBlocker"></div>
           <div id="overlay">
             <div class="mini-vinyl" aria-hidden="true"></div>
@@ -1146,7 +1133,6 @@
   <button id="lightEnd" hidden>Stop show</button>
 </div>
 <div id="lightAudio" hidden>
-  <button id="lightView" hidden>Audio only</button>
   <button id="lightPlay" hidden>Play</button>
   <button id="lightSync">Sync now</button>
 </div>
@@ -1168,14 +1154,6 @@
     </div>
   </div>
 </div>
-<div id="lightOutput">
-  <div class="lightRow">On this device</div>
-  <div id="lightChoices" role="group" aria-label="On this device">
-    <button id="lightMusic" aria-pressed="true">Video</button>
-    <button id="lightListen" aria-pressed="false">Audio only</button>
-  </div>
-  <small id="lightDeskHint"></small>
-</div>
 <details id="lightMore">
   <summary>More options</summary>
   <label class="lightRow">Steady colour<input type="checkbox" id="lightStill"></label>
@@ -1189,7 +1167,6 @@
   </div>
 
 
-  <details><summary>Phone colours <span id="lightCount">0</span></summary><section id="lightPeople"></section></details>
   </div>
 </details>
 <button id="lightJoin">Join lights</button>
@@ -1198,21 +1175,8 @@
 </div>
 </dialog>
 
-      <dialog id="audioChoice" aria-labelledby="audioHeading">
-  <h2 id="audioHeading">Audio only</h2>
-  <p>YouTube needs a visible player. Choose a matching audio or video file to listen without video. Your file stays on this device and follows the room clock.</p>
-  <p id="audioTrack"></p>
-  <p id="audioError" role="status"></p>
-  <input id="audioFile" type="file" accept="audio/*,video/*" hidden>
-  <button id="chooseAudio">Choose file</button>
-  <button id="cancelAudio">Cancel</button>
-</dialog>
       <div class="now-playing-row">
-        <div class="modeRow"><div class="mediaSwitch" role="group" aria-label="Playback on this device">
-  <button type="button" data-view="video" aria-pressed="true"><svg class="roomIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>Video</button>
-  <button type="button" data-view="audio" aria-pressed="false"><svg class="roomIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 9v6"/></svg>Audio only</button>
-</div>
-        <div class="sync-pill waiting" id="syncStatus"><span class="sdot"></span><span>Waiting</span></div></div>
+        <div class="sync-pill waiting" id="syncStatus"><span class="sdot"></span><span>Waiting</span></div>
         <button type="button" class="np-title" id="videoTitle" aria-expanded="false">No video loaded yet</button>
         <div class="np-sub" id="controlHelp">Create or join a room to start watching.</div>
 
@@ -1247,7 +1211,7 @@
           <button class="play-main" id="playPauseButton" aria-label="Play or pause" disabled>
             <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
           </button>
-          <button class="ctrl-btn" id="nextButton" aria-label="Next track" disabled title="Next">
+          <button class="ctrl-btn" id="nextButton" disabled title="Next">
             <svg viewBox="0 0 24 24"><path d="M5 5v14l10-7zM16 5h3v14h-3z"/></svg>
           </button>
         </div>
@@ -1265,12 +1229,11 @@
         </div>
       </div>
 
-      <button id="mediaResume" hidden>Resume audio on this device</button>
       <div id="readyLine" hidden role="status"></div>
       <div class="roomExtras"><div id="lightBar"><button id="lightsOpen" disabled><i></i><span>Concert Mode</span></button><button type="button" id="concertOptions" aria-label="Concert settings" aria-haspopup="dialog" title="Concert settings" disabled><svg class="roomIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg></button><small id="lightState">Lights off</small></div>
       <details id="timingPanel">
           <summary>Device timing <span id="timingReadout">Waiting for playback</span></summary>
-          <p>Compares this player’s position with the room clock, including your adjustment. Speaker delay can differ.</p>
+          <p>Shows YouTube’s position against the room clock, including your adjustment. Speaker delay can differ.</p>
           <div class="trimRow">
             <button data-trim="-50">−50 ms</button>
             <output id="trimLabel">0 ms</output>
@@ -1295,17 +1258,16 @@
       <section id="searchSection" hidden>
         <div class="host-toolbar hidden" id="hostToolbar">
           <div class="findInput">
-            <input id="videoUrlInput" type="search" aria-label="Search YouTube or paste a media link" placeholder="Search or paste a media link" autocomplete="off">
+            <input id="videoUrlInput" type="search" aria-label="Search YouTube or paste a video link" placeholder="Search YouTube or paste a link" autocomplete="off">
             <button id="ytSearchBtn" type="button" title="Search YouTube" aria-label="Search YouTube"><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg></button>
           </div>
-          <small id="shareMediaNote" hidden>The full media link will be shared with everyone in the room.</small>
           <button class="ht-btn ht-btn-ghost" id="queueVideoButton" type="button" hidden>+ Queue</button>
           <button class="ht-btn" id="loadVideoButton" type="button" hidden>Load</button>
         </div>
         <div id="ytSearchPanel" class="yt-search-wrap hidden">
           <div class="yt-results" id="ytResults" aria-live="polite"></div>
           <div class="searchStart"><div class="recordStack" aria-hidden="true"><i class="mini-vinyl"></i></div>
-            <strong>Find your next track</strong><p>Search YouTube or paste a public YouTube, MP4, WebM or MP3 link.</p>
+            <strong>Find your next track</strong><p>Search by song or artist, or paste a YouTube link to load a video.</p>
           </div>
         </div>
       </section>
@@ -1322,7 +1284,7 @@
           <div class="cb-inner">
             <!-- Add to queue row -->
             <div class="queue-add-row">
-              <input type="text" aria-label="Public media link to queue" id="queueUrlInput" placeholder="Paste a public media link…" />
+              <input type="text" aria-label="YouTube link to queue" id="queueUrlInput" placeholder="Paste a YouTube URL to add…" />
               <button class="queue-add-btn" id="addQueueButton" type="button">+ Add</button>
             </div>
 
@@ -1516,7 +1478,7 @@
   <div class="qrActions"><button type="button" id="qrCopy">Copy link</button><a id="qrSave">Save QR</a></div>
 </dialog>
 <script type="module">
-import('./syncwave-app.js?v=stage15').then(finishIntro).catch(err=>{
+import('./syncwave-app.js?v=stage16').then(finishIntro).catch(err=>{
   finishIntro();
   console.error(err);
   window.addEventListener('online',()=>location.reload(),{once:true});

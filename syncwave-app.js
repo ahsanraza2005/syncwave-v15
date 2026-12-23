@@ -1,7 +1,6 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
-import { initializeAuth, inMemoryPersistence, signInAnonymously, updateCurrentUser } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
-import { runTransaction, child, getDatabase, get, onDisconnect, onValue, ref, remove, set, update, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
+import { child, getDatabase, get, onDisconnect, onValue, ref, remove, set, update, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
 
 const firebaseConfig={apiKey:"AIzaSyAMaXHhw1wML3f74mXxd2eKxU2hHxJuIgI",authDomain:"syncwave-dff07.firebaseapp.com",databaseURL:"https://syncwave-dff07-default-rtdb.firebaseio.com",projectId:"syncwave-dff07",storageBucket:"syncwave-dff07.firebasestorage.app",messagingSenderId:"749184151421",appId:"1:749184151421:web:e47dc327cb88fe7d612614"};
 const app=initializeApp(firebaseConfig);
@@ -12,10 +11,9 @@ const db=getDatabase(app);
 let commandDb, pendingCommand=null;
 function commandRoom(){
   commandDb ??= getDatabase(initializeApp(firebaseConfig,"syncwave-commands"));
-  return ref(commandDb,"roomsV15/"+state.roomId);
+  return ref(commandDb,"rooms/"+state.roomId);
 }
 function playbackSnapshot(raw){
-  if(raw?.hostId)raw={...raw,viewers:Object.keys(raw.members||{}).length};
   if(!raw || raw.status!=="playing" || raw.clockProtocol!==2)return raw;
   // playAt on the wire is the Firebase commit time, never a host clock.
   // Derive the same absolute deadline exactly once on each receiver.
@@ -231,7 +229,7 @@ function setPlayIcon(playing){const path=playing?"M6 19h4V5H6v14zm8-14v14h4V5h-4
 function setMode(mode){state.mode=mode;refreshUserName();ui.hostMode.classList.toggle("active",mode==="host");ui.guestMode.classList.toggle("active",mode==="guest");ui.hostActions.classList.toggle("hidden",mode!=="host");ui.guestActions.classList.toggle("hidden",mode!=="guest");updateRoomUi()}
 function normalizeRoomId(v){return v.trim().toUpperCase().replace(/\s+/g,"")}
 function makeRoomId(){const a=["WAVE","SYNC","BEAT","LOOP","FLOW","ECHO","PULSE","VIBE"];return `${a[Math.floor(Math.random()*a.length)]}-${Math.floor(1000+Math.random()*9000)}`}
-function roomRef(id){return ref(db,`roomsV15/${id}`)}
+function roomRef(id){return ref(db,`rooms/${id}`)}
 function extractVideoId(input){const value=input.trim();if(/^[a-zA-Z0-9_-]{11}$/.test(value))return value;try{const url=new URL(value);if(url.hostname.includes("youtu.be"))return url.pathname.slice(1,12);if(url.searchParams.get("v"))return url.searchParams.get("v");if(url.pathname.startsWith("/shorts/"))return url.pathname.split("/")[2];if(url.pathname.startsWith("/embed/"))return url.pathname.split("/")[2]}catch{return null}return null}
 function getPlayerOrigin(){return /^https?:$/i.test(window.location.protocol)?window.location.origin:undefined}
 function getAppBaseUrl(){if(/^https?:$/i.test(window.location.protocol)) return window.location.href;return `http://localhost:8000/syncwave-spotify.html${window.location.search||""}`}
@@ -256,8 +254,6 @@ function setStatus(kind,text){
 function enablePlayback(enabled){ui.playPauseButton.disabled=!enabled;if(ui.nowbarPlayBtn) ui.nowbarPlayBtn.disabled=!enabled;if(ui.nextButton) ui.nextButton.disabled=!(state.isHost&&state.queueItems.length)}
 const permissionRow=document.querySelector('.perm-row');
 function updateRoomUi(){
-  elById('drawerVolBtn').hidden=!state.isHost;
-  if(!state.isHost)elById('drawerVolControl').classList.add('hidden');
   const lobby=!state.roomId;
   document.getElementById('showQR').classList.toggle('hidden',lobby || !state.isHost);
   if(lobby!==document.body.classList.contains('lobby')){
@@ -283,209 +279,6 @@ if(showUnlock){
 }ui.addQueueButton.disabled=!state.roomId;ui.sendChatButton.disabled=!state.roomId;ui.queueVideoButton.disabled=!(state.roomId&&state.isHost);ui.controlHelp.textContent=state.isHost?"You control playback for everyone.":(state.guestUnlocked?"Guest playback follows the host's controls.":"Tap Enable Guest Sync once on this device, then the host can control playback here.");updateYtSearchVisibility();document.dispatchEvent(new Event("roomui"));}
 function clearPendingPlay(){if(state.pendingPlayTimer){clearTimeout(state.pendingPlayTimer);state.pendingPlayTimer=null}}
 function waitForPlayerReady(timeout=10000){if(state.playerReady&&state.player)return Promise.resolve(true);if(!state.playerBootstrapped&&window.YT&&window.YT.Player)initYouTubePlayer();return new Promise(resolve=>{const start=Date.now();const timer=setInterval(()=>{if(!state.playerBootstrapped&&window.YT&&window.YT.Player)initYouTubePlayer();if(state.playerReady&&state.player){clearInterval(timer);resolve(true);return}if(Date.now()-start>=timeout){clearInterval(timer);resolve(false)}},250)})}
-// The room owns the timeline. Source and presentation are local to this tab.
-let youtubePlayer=null, youtubeReady=false;
-function suppressCaptions(player){
-  if(!player)return;
-  try{
-    if(player.getOptions?.()?.includes('captions')){
-      player.setOption?.('captions','track',{});
-      player.unloadModule?.('captions');
-    }
-  }catch{/* Some versions of the embed do not expose caption controls. */}
-}
-function directLink(value){
-  if(typeof value!=='string'||!value.startsWith('https://'))return null;
-  try{
-    const u=new URL(value);
-    if(!u.username&&!u.password&&/\.(mp4|webm|m4v|mp3|m4a|oga|ogg|wav|aac|flac|opus)$/i.test(u.pathname))return u;
-  }catch{}
-  return null;
-}
-const deviceMedia=(()=>{
-  const byId=id=>document.getElementById(id);
-  const screen=document.querySelector('.screen'), media=byId('roomMedia');
-  const dialog=byId('audioChoice'), file=byId('audioFile'), resume=byId('mediaResume');
-  let source='', localFile='', direct=null, audio=false, onlyAudio=false, token=0, probe=null;
-  const native={
-    getCurrentTime:()=>media.currentTime,
-    getDuration:()=>Number.isFinite(media.duration)?media.duration:0,
-    getVideoData:()=>({video_id:source}),
-    getPlayerState:()=>media.error?-1:media.ended?0:media.seeking||media.readyState<2?3:media.paused?2:media.readyState<3?3:1,
-    pauseVideo:()=>media.pause(),stopVideo:()=>media.pause(),
-    seekTo:time=>{media.currentTime=Math.max(0,time)},
-    setVolume:n=>{media.volume=Math.min(1,Math.max(0,n/100))},
-    mute:()=>{media.muted=true},unMute:()=>{media.muted=false},
-    cueVideoById:({startSeconds})=>{
-      media.pause();
-      media.src=localFile||direct.href;
-      media.load();
-      if(startSeconds)media.currentTime=startSeconds;
-    },
-    playVideo:()=>{
-      const version=token;
-      media.play().catch(error=>{
-        if(version!==token||error.name==='AbortError'||state.player!==native)return;
-        if(error.name==='NotAllowedError')blocked();
-      });
-    }
-  };
-  function blocked(){
-    if(state.lastRoom?.status!=='playing')return;
-    resume.hidden=false;
-    concert.blocked();
-  }
-  resume.onclick=()=>{
-    if(state.lastRoom?.status==='playing')schedulePlayback(state.lastRoom);
-  };
-  function refresh(){
-    const isNative=state.player===native;
-    screen.classList.toggle('audioView',audio);
-    byId('audioArt').hidden=!audio;
-    byId('player').hidden=isNative;
-    media.hidden=!isNative;
-    for(const btn of document.querySelectorAll('[data-view]')){
-      btn.setAttribute('aria-pressed',String((btn.dataset.view==='audio')===audio));
-      btn.disabled=onlyAudio&&btn.dataset.view==='video';
-    }
-    byId('lightView').textContent=audio?'Video':'Audio only';
-    byId('lightView').hidden=onlyAudio;
-    document.dispatchEvent(new Event('localview'));
-  }
-  function clearLocal(){
-    if(localFile)URL.revokeObjectURL(localFile);
-    localFile='';
-  }
-  function release(){
-    token++;
-    resume.hidden=true;
-    if(state.player===native){
-      state.player=youtubePlayer;state.playerReady=youtubeReady;
-      if(youtubeReady)youtubePlayer.setVolume(Math.round(media.volume*100));
-      media.pause();media.removeAttribute('src');media.load();
-    }
-    clearLocal();direct=null;audio=false;onlyAudio=false;
-    if(dialog.open)dialog.close();
-    source='';
-    refresh();
-  }
-  function prepare(id){
-    if(id===source)return;
-    release();
-    source=id||'';
-    if(!source)return;
-    direct=source.startsWith('media:')?directLink(source.slice(6)):null;
-    if(direct){
-      onlyAudio=audio=/\.(mp3|m4a|oga|ogg|wav|aac|flac|opus)$/i.test(direct.pathname);
-      activateNative();
-    }
-    refresh();
-  }
-  function activateNative(){
-    if(state.player!==native){
-      youtubePlayer=state.player||youtubePlayer;
-      youtubeReady=state.playerReady;
-      const volume=Number(byId(state.isHost?'hostVolSlider':'guestVolSlider').value);
-      state.player=native;state.playerReady=true;
-      youtubePlayer?.pauseVideo?.();
-      media.muted=false;
-      native.setVolume(Number.isFinite(volume)?volume:100);
-      applyVolume(state.lastRoom);
-      if(!state.isHost&&!state.guestUnlocked)updateRoomUi();
-    }
-  }
-  function disableText(){
-    for(const track of media.textTracks)track.mode='disabled';
-  }
-  media.textTracks.addEventListener('addtrack',disableText);
-  media.onloadedmetadata=()=>{
-    disableText();
-    if(state.player!==native)return;
-    if(direct){onlyAudio=media.videoWidth===0;if(onlyAudio)audio=true;refresh()}
-  };
-  media.oncanplay=()=>{if(state.player===native&&cueTimer)finishCue()};
-  media.onpause=()=>screen.classList.remove('spinning');
-  media.onplaying=()=>{screen.classList.add('spinning');if(state.player===native){resume.hidden=true;onPlayerStateChange({data:1})}};
-  media.onwaiting=()=>{screen.classList.remove("spinning");if(state.player===native&&!media.paused)onPlayerStateChange({data:3})};
-  media.onended=()=>{
-    if(state.player!==native)return;
-    // A private copy must never advance the shared queue early.
-    if(localFile){choose('video');return}
-    onPlayerStateChange({data:0});
-  };
-  media.onerror=()=>{
-    if(state.player!==native||!media.error)return;
-    if(localFile){choose('video');toast('File could not play. Returned to video.','error');return}
-    setStatus('waiting','Media unavailable');
-    setOverlay('Could not play this file','Check that the link is public and the format is supported.',true);
-  };
-  function choose(view){
-    if(!source||source!==state.lastRoom?.videoId)return;
-    if(view==='video'&&onlyAudio)return;
-    if(view==='audio'&&!direct&&!localFile){
-      byId('audioError').textContent='';
-      byId('audioTrack').textContent=ui.videoTitle.textContent;
-      file.value='';
-      if(!dialog.open)dialog.showModal();
-      return;
-    }
-    if(view==='video'&&localFile){
-      const id=source;
-      release();source=id;
-      // The original YouTube player is already cued. Rejoin the shared
-      // clock without publishing a seek, pause or new video to the room.
-      if(state.playerReady){
-        state.player.unMute?.();
-        schedulePlayback(state.lastRoom);
-      }
-    }
-    audio=view==='audio';
-    refresh();
-  }
-  for(const btn of document.querySelectorAll('[data-view]'))btn.onclick=()=>choose(btn.dataset.view);
-  byId('lightView').onclick=()=>choose(audio?'video':'audio');
-  byId('cancelAudio').onclick=()=>dialog.close();
-  byId('chooseAudio').onclick=()=>file.click();
-  function discardProbe(){
-    if(!probe)return;
-    URL.revokeObjectURL(probe.src);
-    probe.removeAttribute('src');probe.load();probe=null;
-  }
-  dialog.addEventListener('close',discardProbe);
-  file.onchange=()=>{
-    discardProbe();
-    if(!file.files.length)return;
-    const clip=probe=document.createElement('video');
-    const version=token, error=byId('audioError');
-    error.textContent='Checking file…';
-    clip.preload='metadata';
-    clip.onloadedmetadata=()=>{
-      if(clip!==probe||version!==token||!dialog.open)return;
-      const duration=state.player?.getDuration?.();
-      if(!Number.isFinite(clip.duration)||clip.duration<=0||
-         (duration>0&&Math.abs(clip.duration-duration)>2)){
-        error.textContent='Choose the same recording, with the same duration as the video.';
-        discardProbe();return;
-      }
-      localFile=clip.src;probe=null;clip.removeAttribute('src');clip.load();
-      dialog.close();
-      cancelPlayback();discardCue();
-      activateNative();audio=true;refresh();
-      native.cueVideoById({startSeconds:state.lastRoom.seekTo||0});
-      schedulePlayback(state.lastRoom);
-    };
-    clip.onerror=()=>{
-      if(clip!==probe)return;
-      error.textContent='This file cannot play in this browser. Try another format.';
-      discardProbe();
-    };
-    clip.src=URL.createObjectURL(file.files[0]);
-  };
-  return {prepare,release,blocked,choose,
-    get active(){return state.player===native},
-    get audio(){return audio},get onlyAudio(){return onlyAudio}};
-})();
-
 function showLoadedVideo(title){state.lastVideoTitle=title||state.lastVideoId||"Video loaded";displayTitle(state.lastVideoTitle);setOverlay(state.isHost?"Ready to play":(state.guestUnlocked?"Synced video loaded":"Enable guest sync"),state.isHost?"Press play now. It will start at the same time for guests as well.":(state.guestUnlocked?"Waiting for the host to press play.":"Tap Enable Guest Sync once on this device so the host can start playback here."),false);setStatus("ready",state.isHost?"Ready":"Synced");enablePlayback(Boolean(state.isHost&&state.lastVideoId&&state.playerReady));
 /* Show controller for host when video is loaded */
 const ctrl=document.getElementById("customController");
@@ -494,231 +287,41 @@ if(ctrl&&state.isHost) ctrl.classList.remove("hidden");
 function mountVideoFallback(videoId){const playerEl=document.getElementById("player");if(!playerEl||!videoId)return;playerEl.innerHTML=`<iframe src="https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1" title="YouTube video player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`}
 function serializeQueue(queueObj){return Object.entries(queueObj||{}).map(([id,item])=>({id,...item,addedAtMs:item?.addedAtMs||0})).sort(byTimestamp)}
 function serializeChat(chatObj){return Object.entries(chatObj||{}).map(([id,item])=>({id,...item,addedAtMs:item?.addedAtMs||0})).sort(byTimestamp).slice(-80)}
-function renderQueue(){ui.queueCount.textContent=String(state.queueItems.length);ui.queueEmpty.classList.toggle("hidden",state.queueItems.length>0);ui.queueList.innerHTML=state.queueItems.map((item,index)=>`<div class="queue-entry"><div class="queue-index">${index+1}</div><div class="queue-meta"><div class="queue-title">${escapeHtml(mediaText(item.title||item.videoId))}</div><div class="queue-subline">Added by ${escapeHtml(item.addedByName||"Guest")}${item.addedAtMs?` • ${escapeHtml(formatTime(item.addedAtMs))}`:""}</div></div><div class="room-inline">${state.isHost?`<button class="icon-btn" type="button" data-queue-play="${escapeHtml(item.id)}" title="Play now" aria-label="Play queued video"><svg width="15" height="15" viewBox="0 0 16 16"><path fill="currentColor" d="M4 2v12l10-6z"/></svg></button><button class="icon-btn" type="button" data-queue-remove="${escapeHtml(item.id)}" title="Remove">×</button>`:`<button class="icon-btn" type="button" data-queue-remove="${escapeHtml(item.id)}" title="Remove own item" ${item.addedBy!==state.userId?"disabled":""}>×</button>`}</div></div>`).join("");if(ui.nextButton) ui.nextButton.disabled=!(state.isHost&&state.queueItems.length)}
+function renderQueue(){ui.queueCount.textContent=String(state.queueItems.length);ui.queueEmpty.classList.toggle("hidden",state.queueItems.length>0);ui.queueList.innerHTML=state.queueItems.map((item,index)=>`<div class="queue-entry"><div class="queue-index">${index+1}</div><div class="queue-meta"><div class="queue-title">${escapeHtml(mediaText(item.title||item.videoId))}</div><div class="queue-subline">Added by ${escapeHtml(item.addedByName||"Guest")}${item.addedAtMs?` • ${escapeHtml(formatTime(item.addedAtMs))}`:""}</div></div><div class="room-inline">${state.isHost?`<button class="icon-btn" type="button" data-queue-play="${item.id}" title="Play now" aria-label="Play queued video"><svg width="15" height="15" viewBox="0 0 16 16"><path fill="currentColor" d="M4 2v12l10-6z"/></svg></button><button class="icon-btn" type="button" data-queue-remove="${item.id}" title="Remove">×</button>`:`<button class="icon-btn" type="button" data-queue-remove="${item.id}" title="Remove own item" ${item.addedBy!==state.userId?"disabled":""}>×</button>`}</div></div>`).join("");if(ui.nextButton) ui.nextButton.disabled=!(state.isHost&&state.queueItems.length)}
 function renderChat(){ui.chatEmpty.classList.toggle("hidden",state.chatItems.length>0);ui.chatFeed.innerHTML=state.chatItems.map(item=>`<div class="chat-message ${item.userId===state.userId?"self":""}"><div class="chat-meta">${escapeHtml(item.userName||"Guest")}${item.addedAtMs?` • ${escapeHtml(formatTime(item.addedAtMs))}`:""}</div><div class="chat-body">${escapeHtml(item.text||"")}</div></div>`).join("");ui.chatFeed.scrollTop=ui.chatFeed.scrollHeight}
-async function inspectVideo(input){
-  const link=directLink(input.trim());
-  if(link){
-    let title=link.pathname.split('/').pop();
-    try{title=decodeURIComponent(title)}catch{}
-    return {videoId:'media:'+link.href,title,embeddableHint:true,url:link.href};
-  }
-  const videoId=extractVideoId(input);if(!videoId) throw new Error("Enter a YouTube link, video ID or direct HTTPS media link.");let title=videoId;let embeddableHint=true;try{const res=await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`);if(res.ok){const data=await res.json();title=data.title||videoId}else if([401,403,404].includes(res.status)){embeddableHint=false;throw new Error("This video looks private, restricted, or unavailable for embeds.")}}catch(error){if(error.message.includes("restricted")||error.message.includes("unavailable")) throw error}return {videoId,title,embeddableHint,url:input.trim()}}
+async function inspectVideo(input){const videoId=extractVideoId(input);if(!videoId) throw new Error("Enter a valid YouTube URL or video ID.");let title=videoId;let embeddableHint=true;try{const res=await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`);if(res.ok){const data=await res.json();title=data.title||videoId}else if([401,403,404].includes(res.status)){embeddableHint=false;throw new Error("This video looks private, restricted, or unavailable for embeds.")}}catch(error){if(error.message.includes("restricted")||error.message.includes("unavailable")) throw error}return {videoId,title,embeddableHint,url:input.trim()}}
 async function writeRoomPatch(patch){if(!state.roomRef)return;const next={updatedAt:serverTimestamp()};Object.entries(patch).forEach(([key,value])=>{next[key]=value});await update(state.isHost && patch.status ? commandRoom() : state.roomRef,next)}
-async function addQueueItem(fromToolbar=false){if(!state.roomRef){toast("Create or join a room first.","info");return}refreshUserName();const sourceInput=fromToolbar?ui.videoUrlInput:ui.queueUrlInput;const value=sourceInput.value.trim();if(!value){toast("Paste a public media link first.","error");return}ui.addQueueButton.disabled=true;if(fromToolbar) ui.queueVideoButton.disabled=true;try{const video=await inspectVideo(value);const itemId=makeKey("queue");await writeRoomPatch({[`queue/${itemId}`]:{videoId:video.videoId,title:video.title,url:video.url,addedBy:state.userId,addedByName:state.userName,addedAtMs:Date.now()}});sourceInput.value="";sourceInput.dispatchEvent(new Event("input"));toast(`${video.title} added to queue.`,"success")}catch(error){toast(error.message||"Could not queue this video.","error",4500)}finally{ui.addQueueButton.disabled=!state.roomId;if(fromToolbar) ui.queueVideoButton.disabled=!(state.roomId&&state.isHost)}}
+async function addQueueItem(fromToolbar=false){if(!state.roomRef){toast("Create or join a room first.","info");return}refreshUserName();const sourceInput=fromToolbar?ui.videoUrlInput:ui.queueUrlInput;const value=sourceInput.value.trim();if(!value){toast("Paste a YouTube link first.","error");return}ui.addQueueButton.disabled=true;if(fromToolbar) ui.queueVideoButton.disabled=true;try{const video=await inspectVideo(value);const itemId=makeKey("queue");await writeRoomPatch({[`queue/${itemId}`]:{videoId:video.videoId,title:video.title,url:video.url,addedBy:state.userId,addedByName:state.userName,addedAtMs:Date.now()}});sourceInput.value="";sourceInput.dispatchEvent(new Event("input"));toast(`${video.title} added to queue.`,"success")}catch(error){toast(error.message||"Could not queue this video.","error",4500)}finally{ui.addQueueButton.disabled=!state.roomId;if(fromToolbar) ui.queueVideoButton.disabled=!(state.roomId&&state.isHost)}}
 async function consumeQueueItem(itemId){if(!state.isHost||!state.roomRef)return null;const item=state.queueItems.find(entry=>entry.id===itemId);if(!item)return null;await writeRoomPatch({[`queue/${itemId}`]:null});return item}
-async function unlockGuestSync(){if(state.isHost||state.guestPending||!state.roomRef)return;const session=state.roomRef;if(!state.playerReady||!state.player){log("unlockGuestSync: player not ready yet, waiting…");const ready=await waitForPlayerReady(12000);if(!ready){log("unlockGuestSync: waitForPlayerReady timed out");toast("Player failed to initialise. Refresh the page.","error");return}}if(session!==state.roomRef)return;ui.unlockSyncButton.disabled=true;log("unlockGuestSync: guestUnlocked=true, attempting autoplay unlock…");try{state.player.mute();state.player.playVideo();await new Promise(r=>setTimeout(r,380));if(session!==state.roomRef)return;state.player.pauseVideo();state.player.unMute();log("unlockGuestSync: mute/play/pause sequence completed");}catch(e){log("unlockGuestSync: mute/play/pause failed (autoplay policy?), continuing anyway:",e);}if(session!==state.roomRef)return;state.guestUnlocked=true;memberReady();updateRoomUi();toast("Guest sync is enabled on this device.","success");setOverlay("Guest sync enabled","This device is ready. When the host presses play, playback should start here too.",false);if(state.lastRoom&&state.lastRoom.videoId){log("unlockGuestSync: room already has video, calling schedulePlayback");schedulePlayback(state.lastRoom);}}
+async function unlockGuestSync(){if(state.isHost||state.guestPending||!state.roomRef)return;const session=state.roomRef;if(!state.playerReady||!state.player){log("unlockGuestSync: player not ready yet, waiting…");const ready=await waitForPlayerReady(12000);if(!ready){log("unlockGuestSync: waitForPlayerReady timed out");toast("Player failed to initialise. Refresh the page.","error");return}}if(session!==state.roomRef)return;ui.unlockSyncButton.disabled=true;log("unlockGuestSync: guestUnlocked=true, attempting autoplay unlock…");try{state.player.mute();state.player.playVideo();await new Promise(r=>setTimeout(r,380));if(session!==state.roomRef)return;state.player.pauseVideo();state.player.unMute();log("unlockGuestSync: mute/play/pause sequence completed");}catch(e){log("unlockGuestSync: mute/play/pause failed (autoplay policy?), continuing anyway:",e);}if(session!==state.roomRef)return;state.guestUnlocked=true;updateRoomUi();toast("Guest sync is enabled on this device.","success");setOverlay("Guest sync enabled","This device is ready. When the host presses play, playback should start here too.",false);if(state.lastRoom&&state.lastRoom.videoId){log("unlockGuestSync: room already has video, calling schedulePlayback");schedulePlayback(state.lastRoom);}}
 async function sendSystemMessage(text){if(!state.roomRef)return;const id=makeKey("msg");await writeRoomPatch({[`messages/${id}`]:{userId:"system",userName:"SyncWave",text,addedAtMs:Date.now()}})}
-// Use a different anonymous identity for each running tab. Both SDK
-// connections need the same identity so host commands have the same rights.
-let sessionAuth, writerAuth, connecting=false, presence, handingOver=false;
-const elById=id=>document.getElementById(id);
-const roster=elById('peopleDialog'), confirmHost=elById('confirmHost');
-let targetId='';
-async function identify(){
-  if(!sessionAuth){
-    sessionAuth=initializeAuth(app,{persistence:inMemoryPersistence});
-    const writer=initializeApp(firebaseConfig,'syncwave-commands');
-    writerAuth=initializeAuth(writer,{persistence:inMemoryPersistence});
-    commandDb=getDatabase(writer);
-  }
-  const user=sessionAuth.currentUser || (await signInAnonymously(sessionAuth)).user;
-  await updateCurrentUser(writerAuth,user);
-  state.userId=deviceId=user.uid;
-}
-async function startSession(create){
-  if(connecting||state.roomRef)return;
-  connecting=true;
-  const btn=create?ui.createRoomButton:ui.joinRoomButton, label=btn.textContent;
-  ui.createRoomButton.disabled=ui.joinRoomButton.disabled=true;
-  btn.textContent='Connecting…';
-  try{
-    await identify();
-    await (create?createRoom():joinRoom());
-  }catch(error){
-    const message=error.code?.startsWith('auth/')?
-      'Could not sign in. Check the connection and enable Anonymous sign-in in Firebase.':
-      /permission/i.test(error.message)?'Room access denied. Check the v15 Firebase rules.':
-      'Could not connect to the room. Check your connection and try again.';
-    toast(message,'error',6500);
-    if(state.roomRef)await resetSession(false);
-  }finally{
-    connecting=false;
-    btn.textContent=label;
-    ui.createRoomButton.disabled=ui.joinRoomButton.disabled=false;
-  }
-}
-async function registerMember(){
-  const session=state.roomRef;
-  if(!session||state.guestPending||!sessionAuth)return;
-  const path='members/'+deviceId;
-  const handle=presence=onDisconnect(child(session,path));
-  await handle.remove();
-  if(session!==state.roomRef||handle!==presence)return;
-  await update(session,{[path]:{name:state.userName,ready:state.isHost||state.guestUnlocked}});
-}
-function memberReady(){
-  if(!sessionAuth||!state.roomRef||state.guestPending)return;
-  update(state.roomRef,{['members/'+deviceId+'/ready']:true}).catch(()=>toast('Could not update device readiness.','info'));
-}
-async function createRoom(){
-  refreshUserName();
-  const id=makeRoomId(), room=roomRef(id);
-  const result=await runTransaction(room,current=>current?undefined:{
-    roomId:id,hostId:deviceId,hostName:state.userName,videoId:'',title:'',status:'idle',
-    seekTo:0,playAt:0,requirePermission:ui.requirePermissionToggle.checked,
-    members:{[deviceId]:{name:state.userName,ready:true}},updatedAt:serverTimestamp()
-  },{applyLocally:false});
-  if(!result.committed)return toast('This ID is in use. Tap Create room again.','info');
-  Object.assign(state,{guestUnlocked:false,guestPending:false,isHost:true,roomId:id,roomRef:room,
-    lastVideoId:'',queueItems:[],chatItems:[],joinRequests:[]});
-  await registerMember();
-  updateRoomUi();subscribeRoom();
-  setOverlay('Your room is ready','Share the invite link or choose a video.',true);
-  sendSystemMessage(state.userName+' created the room.').catch(()=>{});
-  toast('Room '+id+' is ready.','success');
-}
-async function joinRoom(){
-  refreshUserName();
-  const id=normalizeRoomId(ui.joinRoomInput.value);
-  if(!/^[A-Z]{3,8}-[0-9]{4}$/.test(id))return toast('Enter the full room ID, for example WAVE-1234.','error');
-  const session=roomRef(id);
-  const permission=(await get(child(session,'requirePermission'))).val();
-  if(typeof permission!=='boolean')return toast('Room not found. Check the ID and that everyone uses v15.','error');
-  const pending=permission && !(await get(child(session,'joinRequests/'+deviceId+'/approved'))).val();
-  if(pending)await update(session,{['joinRequests/'+deviceId]:{userId:deviceId,userName:state.userName,requestedAt:serverTimestamp()}});
-  Object.assign(state,{isHost:false,roomId:id,roomRef:session,lastVideoId:'',guestPending:pending,guestUnlocked:false});
-  if(!pending)await registerMember();
-  updateRoomUi();
-  ui.pendingNotice?.classList.toggle('hidden',!pending);
-  if(pending){
-    toast('Waiting for the host to approve your request.','info');
-    // Watch only this request until the host grants room access.
-    state.roomUnsub=onValue(child(session,'joinRequests/'+deviceId),async snap=>{
-      if(session!==state.roomRef||!state.guestPending)return;
-      if(!snap.exists()){
-        toast('The host declined your request or closed the room.','info');
-        resetSession(false);return;
-      }
-      if(!snap.val().approved)return;
-      cleanupSubscription();
-      state.guestPending=false;
-      try{
-        await registerMember();
-        if(session!==state.roomRef)return;
-        ui.pendingNotice?.classList.add('hidden');
-        updateRoomUi();subscribeRoom();
-        sendSystemMessage(state.userName+' joined the room.').catch(()=>{});
-        toast('You’re in.','success');
-      }catch{
-        if(state.roomRef===session){toast('Could not join. Try again.','error');resetSession(false)}
-      }
-    });
-    return;
-  }
-  subscribeRoom();
-  sendSystemMessage(state.userName+' joined the room.').catch(()=>{});
-  toast('Joined room '+id+'.','success');
-}
-async function approveJoinRequest(userId){
-  if(!state.isHost||!state.roomRef||!state.joinRequests.some(r=>r.userId===userId))return;
-  await update(state.roomRef,{['joinRequests/'+userId+'/approved']:true});
-  toast('Guest approved.','success');
-}
-function closePeople(){
-  targetId='';
-  confirmHost.close();roster.close();
-}
-function renderPeople(){
-  if(!roster.open)return;
-  const room=state.lastRoom, list=elById('roomPeople');
-  const peers=Object.entries(room?.members||{}).sort(([a],[b])=>Number(b===room.hostId)-Number(a===room.hostId));
-  list.replaceChildren();
-  for(const [id,person] of peers){
-    const self=id===deviceId, host=id===room.hostId;
-    const row=document.createElement('li'), avatar=document.createElement('i');
-    const info=document.createElement('div'), name=document.createElement('strong'), label=document.createElement('small');
-    const text=String(person.name||'Guest');
-    avatar.textContent=[...text][0].toUpperCase();
-    name.textContent=text+(self?' (you)':'');
-    label.textContent=host?'Host':person.ready?'Guest':'Guest · Sync off';
-    info.append(name,label);row.append(avatar,info);
-    if(state.isHost&&!self&&!host){
-      const action=document.createElement('button');
-      action.textContent='Make host';action.disabled=!person.ready||handingOver;
-      action.onclick=()=>{
-        targetId=id;
-        elById('handoffName').textContent=text;
-        elById('handoffProblem').textContent='';
-        confirmHost.showModal();
-      };
-      row.append(action);
-    }
-    list.append(row);
-  }
-  elById('peopleNote').textContent=!state.isHost?'The host controls playback and the light show.':
-    peers.length<2?'Invite someone to share this room.':
-    peers.some(([id,p])=>id!==deviceId&&!p.ready)?'Guests can take over once they enable Guest Sync.':
-    'Choose Make host to pass control of the room.';
-  if(confirmHost.open&&(!state.isHost||!room.members?.[targetId]?.ready)){
-    confirmHost.close();
-    elById('peopleNote').textContent='That guest is no longer available.';
-  }
-}
-function showPeople(){
-  if(!state.roomRef||state.guestPending)return;
-  roster.showModal();renderPeople();
-}
-elById('viewerChip').onclick=showPeople;
-elById('peopleClose').onclick=closePeople;
-elById('cancelTransfer').onclick=()=>confirmHost.close();
-window.addEventListener('roomexit',closePeople);
-elById('doTransfer').onclick=async()=>{
-  const session=state.roomRef, room=state.lastRoom, id=targetId, problem=elById('handoffProblem');
-  if(!session||!state.isHost||handingOver||room?.hostId!==deviceId||id===deviceId||!room.members?.[id]?.ready)return;
-  if(recovering||pendingCommand||state.pendingPlayTimer||room.status==='preparing'||ui.loadVideoButton.disabled&&ui.loadVideoButton.textContent.includes('Loading')){
-    problem.textContent='Wait for playback and the room connection to settle, then try again.';return;
-  }
-  handingOver=true;
-  elById('doTransfer').disabled=true;
-  // No speculative role change. Only the room listener switches roles.
-  // The database rules check the current host and target in this atomic write.
-  try{
-    await update(commandRoom(),{hostId:id,hostName:room.members[id].name,updatedAt:serverTimestamp()});
-    if(state.roomRef===session)closePeople();
-  }catch{
-    if(state.roomRef===session)problem.textContent='Could not transfer control. Check that the guest is still connected.';
-  }finally{
-    handingOver=false;elById('doTransfer').disabled=false;
-  }
-};
-function followOwner(room){
-  if(!room.hostId||state.guestPending)return;
-  const host=room.hostId===deviceId;
-  ui.requirePermissionToggle.checked=!!room.requirePermission;
-  if(host===state.isHost)return;
-  const volume=elById(host?'guestVolSlider':'hostVolSlider').value;
-  state.isHost=host;
-  state.guestUnlocked=true;
-  state.lastGuestVolume=room.guestVolume;
-  pendingCommand=null;loadVersion++;
-  ui.loadVideoButton.disabled=false;ui.loadVideoButton.textContent='Load';
-  elById(host?'hostVolSlider':'guestVolSlider').value=volume;
-  elById(host?'hostVolVal':'guestVolVal').textContent=volume;
-  elById('guestVolCtrl').value=room.guestVolume??100;
-  elById('guestVolCtrlVal').textContent=room.guestVolume??100;
-  elById('customController').classList.toggle('hidden',!host||!room.videoId);
-  ui.joinRequestsPanel?.classList.add('hidden');
-  elById('lightPanel').close();qrDialog.close();closePeople();
-  updateRoomUi();renderQueue();
-  if(!room.videoId)setOverlay(host?'Choose a track':'Waiting for host',
-    host?'Search YouTube or paste a media link.':'The host’s video will appear here.',true);
-  enablePlayback(Boolean(host&&room.videoId&&state.playerReady));
-  setPlayIcon(room.status==='playing');
-  toast(host?'You’re now the host.':room.hostName+' is now the host.','success',3600);
-}
+async function createRoom(){refreshUserName();state.guestUnlocked=false;state.joinRequests=[];const id=makeRoomId();const requirePermission=ui.requirePermissionToggle.checked;await set(roomRef(id),{roomId:id,hostName:state.userName,videoId:"",title:"",status:"idle",seekTo:0,playAt:0,viewers:1,requirePermission,joinRequests:{},queue:{},messages:{},updatedAt:serverTimestamp()});state.isHost=true;state.roomId=id;state.roomRef=roomRef(id);state.lastVideoId="";state.queueItems=[];state.chatItems=[];updateRoomUi();subscribeRoom();setOverlay("Your room is ready","Share the invite link or choose a video.",true);await sendSystemMessage(`${state.userName} created the room.`);toast(`Room ${id} is ready.`,"success")}
+async function joinRoom(){refreshUserName();state.guestUnlocked=false;state.guestPending=false;const id=normalizeRoomId(ui.joinRoomInput.value);if(!id){toast("Enter the Room ID first.","error");return}const snap=await get(roomRef(id));if(!snap.exists()){toast("Room not found. Please check the ID.","error");return}const room=snap.val();if(room.requirePermission){// Submit a join request and wait for host approval
+const reqKey=`joinRequests/${state.userId}`;
+await update(roomRef(id),{[reqKey]:{userId:state.userId,userName:state.userName,requestedAt:Date.now()},updatedAt:serverTimestamp()});
+state.isHost=false;state.roomId=id;state.roomRef=roomRef(id);state.lastVideoId="";
+state.guestPending=true;updateRoomUi();
+if(ui.pendingNotice) ui.pendingNotice.classList.remove("hidden");
+// RC-3/RC-4: warm up player while guest waits for approval
+subscribeRoom();
+log("joinRoom: pending approval, playerReady="+state.playerReady);
+toast("Join request sent. Waiting for host approval.","info",5000);return}// Open room: join immediately
+await update(roomRef(id),{viewers:(room.viewers||0)+1,updatedAt:serverTimestamp()});
+state.isHost=false;state.roomId=id;state.roomRef=roomRef(id);state.lastVideoId="";
+log("joinRoom: joined open room",id);
+// RC-3/RC-4: warm up the player as early as possible so it's ready
+// before the guest clicks Enable Guest Sync
+updateRoomUi();
+if(ui.pendingNotice) ui.pendingNotice.classList.add("hidden");
+setOverlay("Joined successfully","When the host loads a video, it will sync here.",true);
+subscribeRoom();
+log("joinRoom: subscribeRoom started, playerReady="+state.playerReady);
+logState();
+await sendSystemMessage(`${state.userName} joined the room.`);
+toast(`Joined room ${id}.`,"success")}
+async function approveJoinRequest(userId){if(!state.isHost||!state.roomRef) return;const req=state.joinRequests.find(r=>r.userId===userId);if(!req) return;const snap=await get(state.roomRef);const room=snap.val();await update(state.roomRef,{[`joinRequests/${userId}/approved`]:true,viewers:(room?.viewers||0)+1,updatedAt:serverTimestamp()});toast(`${req.userName} approved.`,"success")}
 async function denyJoinRequest(userId){if(!state.isHost||!state.roomRef) return;const req=state.joinRequests.find(r=>r.userId===userId);if(!req) return;await update(state.roomRef,{[`joinRequests/${userId}`]:null,updatedAt:serverTimestamp()});toast(`${req.userName} denied.`,"info")}
-function renderJoinRequests(){if(!state.isHost) return;const pending=state.joinRequests.filter(r=>!r.approved);if(ui.joinRequestsPanel){ui.joinRequestsPanel.classList.toggle("hidden",pending.length===0)}if(ui.reqBadge) ui.reqBadge.textContent=String(pending.length);if(ui.joinRequestList){ui.joinRequestList.innerHTML=pending.map(r=>`<div class="req-entry"><span class="req-name">${escapeHtml(r.userName||"Guest")}</span><div class="req-btns"><button class="req-btn req-btn-allow" data-approve="${escapeHtml(r.userId)}">Allow</button><button class="req-btn req-btn-deny" data-deny="${escapeHtml(r.userId)}">Deny</button></div></div>`).join("")}}
+function renderJoinRequests(){if(!state.isHost) return;const pending=state.joinRequests.filter(r=>!r.approved);if(ui.joinRequestsPanel){ui.joinRequestsPanel.classList.toggle("hidden",pending.length===0)}if(ui.reqBadge) ui.reqBadge.textContent=String(pending.length);if(ui.joinRequestList){ui.joinRequestList.innerHTML=pending.map(r=>`<div class="req-entry"><span class="req-name">${escapeHtml(r.userName||"Guest")}</span><div class="req-btns"><button class="req-btn req-btn-allow" data-approve="${r.userId}">Allow</button><button class="req-btn req-btn-deny" data-deny="${r.userId}">Deny</button></div></div>`).join("")}}
 function cleanupSubscription(){if(state.roomUnsub){state.roomUnsub();state.roomUnsub=null}}
 async function loadVideoFromData(video){
   if(!state.isHost||!state.roomRef)return;
@@ -728,14 +331,14 @@ async function loadVideoFromData(video){
   ui.loadVideoButton.innerHTML=loadingWave+" Loading…";
   state.lastVideoUrl=video.url||"";
   try{
-    const ready=video.videoId.startsWith("media:")||await waitForPlayerReady();
-    if(session!==state.roomRef||version!==loadVersion||!state.isHost)return;
+    const ready=await waitForPlayerReady();
+    if(session!==state.roomRef||version!==loadVersion)return;
     if(!ready){toast("Player unavailable. Reload and try again.","error");return}
     await writeRoomPatch({videoId:video.videoId,title:video.title||video.videoId,status:"paused",seekTo:0,playAt:0});
   }catch(error){toast("Could not load the video.","error")}
   finally{if(version===loadVersion){ui.loadVideoButton.disabled=false;ui.loadVideoButton.textContent="Load"}}
 }
-async function loadVideo(){if(!state.isHost||!state.roomRef){toast("Only the host can load a video.","info");return}const raw=ui.videoUrlInput.value.trim();if(!raw){toast("Paste a YouTube or direct media link.","error");return}try{const video=await inspectVideo(raw);if(!video.embeddableHint) toast("This video may not allow embeds. If it fails, try another public video.","info",5000);await loadVideoFromData(video)}catch(error){toast(error.message||"Could not load this video.","error",5000)}}
+async function loadVideo(){if(!state.isHost||!state.roomRef){toast("Only the host can load a video.","info");return}const raw=ui.videoUrlInput.value.trim();if(!raw){toast("Paste a YouTube URL or video ID.","error");return}try{const video=await inspectVideo(raw);if(!video.embeddableHint) toast("This video may not allow embeds. If it fails, try another public video.","info",5000);await loadVideoFromData(video)}catch(error){toast(error.message||"Could not load this video.","error",5000)}}
 let loadVersion=0, releaseTimer, cueTimer, fineTimer, manualUntil=0;
 function finishCue(){
   if(!cueTimer)return;
@@ -761,7 +364,7 @@ function settlePlayer(){
 }
 // Each tab has its own ID. Only acknowledgements for this particular
 // preparation count, even if two plays use the same video and position.
-let deviceId=makeKey("tab");
+const deviceId=makeKey("tab");
 const readyLine=document.getElementById("readyLine");
 let prep=null;
 function clearPreparation(){
@@ -772,11 +375,8 @@ function clearPreparation(){
 function watchReady(){
   const room=state.lastRoom, task=prep;
   if(!task || task.sent || room?.commandId!==task.id || room.status!=="preparing")return;
-  // Earlier builds could register screens that did not participate in playback.
-  const lights=new Set(Object.entries(room.lightPhones||{})
-    .filter(([,phone])=>phone?.music!==true).map(([id])=>id));
-  const count=Object.entries(room.readyDevices||{}).filter(([key,id])=>(!room.hostId||room.members?.[key])&&!lights.has(key)&&id===task.id).length;
-  const total=Math.max(1,(Number(room.viewers)||1)-lights.size);
+  const count=Object.values(room.readyDevices||{}).filter(id=>id===task.id).length;
+  const total=Math.max(1,Number(room.viewers)||1);
   readyLine.hidden=false;
   readyLine.textContent=count+" of "+total+" players ready"+(!state.isHost&&!state.guestUnlocked?" · Tap Enable Guest Sync":"");
   if(state.isHost && count>=total && room.readyDevices?.[deviceId]===task.id)commitStart(task);
@@ -878,14 +478,13 @@ function schedulePlayback(room){
 function applyPlayback(room){
   if(!room||state.guestPending||!state.roomRef)return;
   cancelPlayback();
-  deviceMedia.prepare(room.videoId);
   if(!room.videoId){
     discardCue();
     if(state.lastVideoId && state.playerReady)state.player.stopVideo();
     state.lastVideoId="";
     setStatus("waiting","Waiting");enablePlayback(false);
     setOverlay(state.isHost?"Load a YouTube video":"Waiting for host",
-      state.isHost?"Search YouTube or paste a media link.":"The host’s video will appear here.",true);
+      state.isHost?"Paste a link or search YouTube in the queue.":"The host’s video will appear here.",true);
     return;
   }
   if(!state.playerReady){if(room.status==="preparing")prepareRoom(room);return} // onReady applies only the latest snapshot
@@ -910,23 +509,19 @@ function applyVolume(room){
 
 
 
-function subscribeRoom(){cleanupSubscription();ensureYouTubeApi();let previous=null;const session=state.roomRef;
+function subscribeRoom(){cleanupSubscription();ensureYouTubeApi();let previous=null;
 log("subscribeRoom: attaching listener to",state.roomRef?.key);
 state.roomUnsub=onValue(state.roomRef,snap=>{
-if(session!==state.roomRef)return;
 const room=playbackSnapshot(snap.val());
 if(state.isHost && pendingCommand && room?.commandId===pendingCommand.id)pendingCommand=null;
 log("subscribeRoom: snapshot received — videoId="+room?.videoId+" status="+room?.status+" playerReady="+state.playerReady+" guestUnlocked="+state.guestUnlocked);
 if(!room){toast("The room was removed.","info");resetSession(false);return}// ── Join requests (host side) ──────────────────────────────────
-followOwner(room);
-if(state.isHost){
-  state.joinRequests=Object.values(room.joinRequests||{});
-  renderJoinRequests();
-}
+if(state.isHost&&room.joinRequests){state.joinRequests=Object.values(room.joinRequests);renderJoinRequests()}else if(!state.isHost&&state.guestPending&&room.joinRequests?.[state.userId]?.approved){// Guest was approved by host
+state.guestPending=false;if(ui.pendingNotice) ui.pendingNotice.classList.add("hidden");setOverlay("Joined successfully","When the host loads a video, it will sync here.",true);sendSystemMessage(`${state.userName} joined the room.`);toast(`Joined room ${room.roomId}.`,"success");updateRoomUi()}
+// ── Block further updates until approved ──────────────────────
+if(!state.isHost&&state.guestPending) return;
 const changed=key=>!previous||JSON.stringify(previous[key])!==JSON.stringify(room[key]);
 state.lastRoom=room;
-if(changed("members")||changed("hostId"))renderPeople();
-if(room.status!=="playing")document.getElementById("mediaResume").hidden=true;
 concert.receive(room);
 if(changed("viewers"))ui.viewerCount.textContent=String(room.viewers||0);
 if(changed("queue")){
@@ -949,9 +544,6 @@ if(playbackChanged){
   if(state.isHost && pendingCommand && pendingCommand.id!==room.commandId)return;
   applyPlayback(room);
 }
-},()=>{
-  if(session!==state.roomRef)return;
-  toast('Room access ended. Please rejoin.','info');resetSession(false);
 })}
 // The write promise never starts a player. Only subscribeRoom can schedule it.
 async function publishPlayback(position,resume,leadMs=syncProfile().playDelay,commit=false){
@@ -995,66 +587,55 @@ function togglePlayback(){
 async function playNextFromQueue(){if(!state.isHost){toast("Only the host can play the next queued video.","info");return}const next=state.queueItems[0];if(!next){toast("Queue is empty.","info");return}await consumeQueueItem(next.id);await loadVideoFromData(next)}
 async function removeQueueItem(itemId){const item=state.queueItems.find(entry=>entry.id===itemId);if(!item||!state.roomRef) return;if(!state.isHost&&item.addedBy!==state.userId){toast("You can remove only your own queued item.","info");return}await writeRoomPatch({[`queue/${itemId}`]:null})}
 async function sendChatMessage(){if(!state.roomRef){toast("Join a room first.","info");return}refreshUserName();const text=ui.chatInput.value.trim();if(!text) return;const id=makeKey("msg");await writeRoomPatch({[`messages/${id}`]:{userId:state.userId,userName:state.userName,text:text.slice(0,180),addedAtMs:Date.now()}});ui.chatInput.value=""}
-async function resetSession(updateViewer=true){
-const session=state.roomRef, wasHost=state.isHost, leavingId=deviceId, handle=presence;
-presence=null;
-concert.reset();cleanupSubscription();pendingCommand=null;discardCue();cancelPlayback();if(state.playerReady){state.player.stopVideo();state.player.unMute()}deviceMedia.release();state.lastRoom=null;state.lastGuestVolume=undefined;
+async function resetSession(updateViewer=true){concert.reset();cleanupSubscription();pendingCommand=null;discardCue();cancelPlayback();if(state.playerReady){state.player.stopVideo();state.player.unMute()}state.lastRoom=null;state.lastGuestVolume=undefined;
 loadVersion++;ui.loadVideoButton.disabled=false;ui.loadVideoButton.textContent="Load";
-document.getElementById("customController").classList.add("hidden");if(updateViewer&&session&&!recovering){
-  try{
-    if(wasHost){
-      // A racing transfer wins over a stale delete. Rules also check ownership.
-      // An uncached first read can be null. Let the server compare it
-      // and retry with the current room before deciding to abort.
-      const result=await runTransaction(session,data=>!data||data.hostId===leavingId?null:undefined,{applyLocally:false});
-      if(!result.committed&&result.snapshot.exists())await remove(child(session,'members/'+leavingId));
-    }else{
-      await update(session,{['members/'+leavingId]:null,['joinRequests/'+leavingId]:null});
-    }
-    await handle?.cancel();
-  }catch{toast('Could not confirm leaving the room.','info')}
-}
-state.isHost=false;state.roomId="";state.roomRef=null;state.lastVideoId="";state.lastVideoTitle="";state.guestUnlocked=false;state.guestPending=false;state.joinRequests=[];updateRoomUi();renderQueue();renderChat();if(ui.pendingNotice) ui.pendingNotice.classList.add("hidden");if(ui.joinRequestsPanel) ui.joinRequestsPanel.classList.add("hidden");ui.viewerCount.textContent="0";ui.videoTitle.textContent="No video loaded yet";if(ui.nowbarTitle) ui.nowbarTitle.textContent="Nothing playing";setStatus("waiting","Not connected");enablePlayback(false);setPlayIcon(false);setOverlay("Ready when you are","Create or join a room. Once the host loads a video, synced playback will appear here.",true);}
+document.getElementById("customController").classList.add("hidden");if(updateViewer&&state.roomRef&&state.roomId){try{const snap=await get(state.roomRef);const room=snap.val();if(room){const next=Math.max((room.viewers||1)-1,0);if(state.isHost) await remove(commandRoom());else{// Remove pending join request if present
+const patch={viewers:next,updatedAt:serverTimestamp()};if(state.guestPending){patch[`joinRequests/${state.userId}`]=null}await update(state.roomRef,patch)}}}catch(error){console.error(error)}}state.isHost=false;state.roomId="";state.roomRef=null;state.lastVideoId="";state.lastVideoTitle="";state.guestUnlocked=false;state.guestPending=false;state.joinRequests=[];updateRoomUi();renderQueue();renderChat();if(ui.pendingNotice) ui.pendingNotice.classList.add("hidden");if(ui.joinRequestsPanel) ui.joinRequestsPanel.classList.add("hidden");ui.viewerCount.textContent="0";ui.videoTitle.textContent="No video loaded yet";if(ui.nowbarTitle) ui.nowbarTitle.textContent="Nothing playing";setStatus("waiting","Not connected");enablePlayback(false);setPlayIcon(false);setOverlay("Ready when you are","Create or join a room. Once the host loads a video, synced playback will appear here.",true);}
 async function copyRoomId(){if(!state.roomId)return;try{const invite=state.isHost?getInviteLink(state.roomId):state.roomId;await navigator.clipboard.writeText(invite);toast(state.isHost?"Guest invite link copied.":"Room ID copied.","success")}catch{toast("Clipboard access failed.","error")}}
-function handlePlayerError(event){if(deviceMedia.active)return;setStatus("waiting","Video unavailable");const messages={2:"The video ID or URL is invalid.",5:"This browser cannot play the video.",100:"This video is unavailable.",101:"This video cannot be embedded. Try another video.",150:"This video cannot be embedded. Try another video.",153:"This video is not allowed in an embedded player. Try another public video."};const message=messages[event.data]||`YouTube error ${event.data}`;toast(message,"error",5000);setOverlay("Video Cannot Be Loaded",message,true);if([101,150,153].includes(event.data)&&state.lastVideoId){setOverlayAction("Open on YouTube",getVideoWatchUrl(state.lastVideoId),true)}ui.loadVideoButton.disabled=false;ui.loadVideoButton.textContent="Load";setStatus("waiting","Waiting")}
+function handlePlayerError(event){setStatus("waiting","Video unavailable");const messages={2:"The video ID or URL is invalid.",5:"This browser cannot play the video.",100:"This video is unavailable.",101:"This video cannot be embedded. Try another video.",150:"This video cannot be embedded. Try another video.",153:"This video is not allowed in an embedded player. Try another public video."};const message=messages[event.data]||`YouTube error ${event.data}`;toast(message,"error",5000);setOverlay("Video Cannot Be Loaded",message,true);if([101,150,153].includes(event.data)&&state.lastVideoId){setOverlayAction("Open on YouTube",getVideoWatchUrl(state.lastVideoId),true)}ui.loadVideoButton.disabled=false;ui.loadVideoButton.textContent="Load";setStatus("waiting","Waiting")}
 function onPlayerStateChange(event){
-  if(event.target&&event.target!==state.player)return;
-  if(event.data===1){
-    document.getElementById('mediaResume').hidden=true;
-    if(!deviceMedia.active)suppressCaptions(state.player);
-  }
+  if(event.data===1)suppressCaptions(state.player);
   if(event.data===2&&state.lastRoom?.status==='playing'&&concert.localPause())return;
   if(state.lastRoom?.status==="preparing")return;
   if(state.lastRoom?.status==="playing"&&!state.pendingPlayTimer){
     if(event.data===3){setStatus("waiting","Buffering…");timingReadout.textContent="Buffering…"}
     if(event.data===1){setStatus("ready","Playing");timingReadout.textContent="Checking…";probeStart()}
   }
-  if(event.data===5)finishCue();if(state.isHost){if(state.syncing||pendingCommand||!state.roomRef||!state.lastRoom)return;if(event.data===2&&state.lastRoom.status==="playing"){stopDriftLoop();update(commandRoom(),{status:"paused",seekTo:state.player.getCurrentTime(),playAt:0,updatedAt:serverTimestamp()});setPlayIcon(false);setStatus("ready","Paused")}if(event.data===1){setPlayIcon(true);setStatus("ready","Playing")}if(event.data===0){stopDriftLoop();if(state.queueItems.length>0){playNextFromQueue();}else{update(commandRoom(),{status:"paused",seekTo:0,playAt:0,updatedAt:serverTimestamp()});setPlayIcon(false);setStatus("ready","Ended");}}return;}if(!state.isHost){if(event.data===0){stopDriftLoop();clearPendingPlay();setPlayIcon(false);setStatus("waiting","Waiting for host");return;}if(event.data===1&&!state.syncing){setPlayIcon(true);setStatus("ready","Playing");}if(event.data===2&&!state.syncing){setPlayIcon(false);}}}
-function ensureYouTubeApi(){if(state.ytApiRequested||window.YT?.Player)return;state.ytApiRequested=true;const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.onerror=()=>{if(deviceMedia.active)return;ui.controlHelp.textContent="YouTube player script failed to load. Check your internet connection and refresh.";toast("YouTube player script failed to load.","error",5000)};document.head.appendChild(script)}
-function initYouTubePlayer(){
-  if(state.playerBootstrapped||!window.YT?.Player)return;
-  state.playerBootstrapped=true;
-  const playerVars={autoplay:0,controls:0,rel:0,playsinline:1,enablejsapi:1,disablekb:1,fs:0,cc_load_policy:0};
-  const origin=getPlayerOrigin();
-  if(origin)playerVars.origin=origin;
-  youtubePlayer=new window.YT.Player("player",{
-    width:"100%",height:"100%",playerVars,host:"https://www.youtube.com",
-    events:{
-      onReady:({target})=>{
-        youtubePlayer=target;youtubeReady=true;
-        suppressCaptions(target);
-        if(deviceMedia.active){target.getIframe().hidden=true;return}
-        state.player=target;state.playerReady=true;
-        updateRoomUi();applyVolume(state.lastRoom);applyPlayback(state.lastRoom);
-      },
-      onApiChange:({target})=>suppressCaptions(target),
-      onStateChange:onPlayerStateChange,
-      onAutoplayBlocked:()=>{if(!deviceMedia.active)deviceMedia.blocked()},
-      onError:handlePlayerError
+  if(event.data===5)finishCue();if(state.isHost){if(state.syncing||pendingCommand||!state.roomRef||!state.lastRoom)return;if(event.data===window.YT.PlayerState.PAUSED&&state.lastRoom.status==="playing"){stopDriftLoop();update(commandRoom(),{status:"paused",seekTo:state.player.getCurrentTime(),playAt:0,updatedAt:serverTimestamp()});setPlayIcon(false);setStatus("ready","Paused")}if(event.data===window.YT.PlayerState.PLAYING){setPlayIcon(true);setStatus("ready","Playing")}if(event.data===window.YT.PlayerState.ENDED){stopDriftLoop();if(state.queueItems.length>0){playNextFromQueue();}else{update(commandRoom(),{status:"paused",seekTo:0,playAt:0,updatedAt:serverTimestamp()});setPlayIcon(false);setStatus("ready","Ended");}}return;}if(!state.isHost){if(event.data===window.YT.PlayerState.ENDED){stopDriftLoop();clearPendingPlay();setPlayIcon(false);setStatus("waiting","Waiting for host");return;}if(event.data===window.YT.PlayerState.PLAYING&&!state.syncing){setPlayIcon(true);setStatus("ready","Playing");}if(event.data===window.YT.PlayerState.PAUSED&&!state.syncing){setPlayIcon(false);}}}
+function ensureYouTubeApi(){if(state.ytApiRequested||window.YT?.Player)return;state.ytApiRequested=true;const script=document.createElement("script");script.src="https://www.youtube.com/iframe_api";script.async=true;script.onerror=()=>{ui.controlHelp.textContent="YouTube player script failed to load. Check your internet connection and refresh.";toast("YouTube player script failed to load.","error",5000)};document.head.appendChild(script)}
+function suppressCaptions(player){
+  if(!player)return;
+  try{
+    if(player.getOptions?.()?.includes('captions')){
+      player.setOption?.('captions','track',{});
+      player.unloadModule?.('captions');
     }
-  });
-  if(!deviceMedia.active)state.player=youtubePlayer;
+  }catch{/* Some versions of the embed do not expose caption controls. */}
 }
+function initYouTubePlayer(){if(state.playerBootstrapped||!window.YT||!window.YT.Player)return;state.playerBootstrapped=true;const playerVars={autoplay:0,controls:0,rel:0,modestbranding:1,playsinline:1,enablejsapi:1,disablekb:1,fs:0,cc_load_policy:0};const origin=getPlayerOrigin();if(origin) playerVars.origin=origin;state.player=new window.YT.Player("player",{width:"100%",height:"100%",playerVars,host:"https://www.youtube.com",events:{onApiChange:e=>suppressCaptions(e.target),onReady:()=>{suppressCaptions(state.player);
+      state.playerReady=true;
+      log("YouTube player onReady fired");
+      logState();
+      ui.controlHelp.textContent=state.isHost
+        ?"You control playback for everyone."
+        :"Tap Enable Guest Sync once on this device so the host can start playback here.";
+      // RC-3: re-enable unlock button now that player is ready
+      updateRoomUi();
+      applyVolume(state.lastRoom);
+      applyPlayback(state.lastRoom);
+
+
+
+
+
+
+
+
+
+
+
+
+    },onStateChange:onPlayerStateChange,onAutoplayBlocked:()=>concert.blocked(),onError:handlePlayerError}})}
 window.onYouTubeIframeAPIReady=()=>initYouTubePlayer();
 
 ui.hostMode.addEventListener("click",()=>setMode("host"));
@@ -1062,8 +643,8 @@ ui.guestMode.addEventListener("click",()=>setMode("guest"));
 ui.hostNameInput.addEventListener("input",()=>{localStorage.setItem(storageKeys.hostName,sanitizeName(ui.hostNameInput.value,"Host"));updateRoomUi()});
 ui.guestNameInput.addEventListener("input",()=>{localStorage.setItem(storageKeys.guestName,sanitizeName(ui.guestNameInput.value,"Guest"));updateRoomUi()});
 ui.syncPresetSelect.addEventListener("change",()=>{localStorage.setItem(storageKeys.syncPreset,ui.syncPresetSelect.value);applySyncPresetUi();if(state.lastRoom?.status==="playing")startDriftLoop();toast(`${syncProfile().label} sync mode enabled.`,"success",2200)});
-ui.createRoomButton.addEventListener("click",()=>startSession(true));
-ui.joinRoomButton.addEventListener("click",()=>startSession(false));
+ui.createRoomButton.addEventListener("click",createRoom);
+ui.joinRoomButton.addEventListener("click",joinRoom);
 ui.loadVideoButton.addEventListener("click",loadVideo);
 ui.queueVideoButton.addEventListener("click",()=>addQueueItem(true));
 ui.addQueueButton.addEventListener("click",()=>addQueueItem(false));
@@ -1073,7 +654,7 @@ if(ui.nowbarPlayBtn) ui.nowbarPlayBtn.addEventListener("click",togglePlayback);
 if(ui.nextButton) ui.nextButton.addEventListener("click",playNextFromQueue);
 ui.copyRoomButton.addEventListener("click",copyRoomId);
 ui.leaveRoomButton.addEventListener("click",()=>resetSession(true));
-ui.joinRoomInput.addEventListener("keydown",e=>{if(e.key==="Enter")startSession(false)});
+ui.joinRoomInput.addEventListener("keydown",e=>{if(e.key==="Enter")joinRoom()});
 
 ui.queueUrlInput.addEventListener("keydown",e=>{if(e.key==="Enter")addQueueItem(false)});
 ui.chatInput.addEventListener("keydown",e=>{if(e.key==="Enter")sendChatMessage()});
@@ -1496,9 +1077,7 @@ async function ytSearch(query) {
   const resultsEl=document.getElementById('ytResults');
   function updateInput(){
     const text=searchInput.value.trim();
-    const direct=directLink(text);
-    document.getElementById('shareMediaNote').hidden=!direct;
-    const video=Boolean(direct||extractVideoId(text));
+    const video=Boolean(extractVideoId(text));
     // Eleven-character queries can be either a search or a video ID.
     const link=video&&text.includes('/');
     ui.loadVideoButton.hidden=ui.queueVideoButton.hidden=!video;
@@ -1862,9 +1441,7 @@ onValue(ref(db,".info/connected"),snap=>{
     try{
       const latest=(await get(session)).val();
       if(epoch!==onlineEpoch||session!==state.roomRef||!latest)return;
-      await registerMember();
-      if(session!==state.roomRef)return;
-      concert.reconnect();
+
       if(latest.commandId===state.lastRoom?.commandId && latest.videoId===state.lastRoom?.videoId &&
         latest.status===state.lastRoom?.status)resumeIfNeeded();
     }catch{if(session===state.roomRef)toast("Waiting for room updates.","info")}
@@ -1880,11 +1457,11 @@ const concert=(()=>{
  const modes=['Solid','Rainbow','Ocean','Sunset','Party','Wave'];
  const swatches=['#ff475b','#ff932d','#ffdc59','#30d88c','#2887ff','#8052eb','#f359b4'];
  let staged=null, timer, known='', frame;
- let show=null, active=false, hide, participants={}, draft={}, lastList='',busy=false;
+ let show=null, active=false, hide, busy=false;
  still.checked=matchMedia('(prefers-reduced-motion: reduce)').matches;
- let lightSlot=0;
+ const lightSlot=Math.floor(Math.random()*6);
  function settings(){
-   return {mode:mode.value,color:color.value,power:+power.value,speed:+speed.value,at:serverNow(),custom:{...draft}};
+   return {mode:mode.value,color:color.value,power:+power.value,speed:+speed.value,at:serverNow()};
  }
  function shade(s,index,fixed=false){
    let base=valid(s.color)?s.color:'#8052eb';
@@ -1906,8 +1483,7 @@ const concert=(()=>{
  function paint(){
    if(!active||!show)return;
    wait.hidden=true;
-   const override=show.custom?.[deviceId];
-   field.style.background=valid(override)?override:shade(show,lightSlot,still.checked);
+   field.style.background=shade(show,lightSlot,still.checked);
    field.style.opacity=Math.min(1,Math.max(.05,(Number(show.power)||80)/100));
  }
  const bars=Array.from(el('Art').children);
@@ -1921,9 +1497,8 @@ const concert=(()=>{
    if(!sample)return;
    const s=sample;
    const fixed=still.checked||matchMedia('(prefers-reduced-motion: reduce)').matches;
-   const own=!state.isHost&&s.custom?.[deviceId];
    const palette=bars.map((bar,i)=>{
-     const col=valid(own)?own:shade(s,state.isHost?i:lightSlot,fixed);
+     const col=shade(s,state.isHost?i:lightSlot,fixed);
      bar.style.color=col;
      return col;
    });
@@ -1980,26 +1555,10 @@ const concert=(()=>{
  });
  color.oninput=power.oninput=preview;
  still.onchange=()=>{paint();preview()};
- function people(){
-   const box=el('People');box.replaceChildren();
-   const ids=Object.keys(participants).filter(id=>/^[A-Za-z0-9_-]{1,128}$/.test(id));
-   box.textContent=ids.length?'Choose a fixed colour for each phone. Reset follows the group effect.':'No phones connected yet. Ask guests to tap Join lights.';
-   for(const id of ids){
-     const row=document.createElement('label'),pick=document.createElement('input'),clear=document.createElement('button');
-     const person=participants[id];
-     row.textContent=String(person?.name||person).slice(0,24)+' · '+id.slice(-4);
-     pick.type='color';pick.value=valid(draft[id])?draft[id]:color.value;
-     pick.oninput=()=>{draft[id]=pick.value;clear.disabled=false};
-     clear.textContent='Reset';clear.disabled=!valid(draft[id]);
-     clear.onclick=e=>{e.preventDefault();delete draft[id];people()};
-     row.append(pick,clear);box.append(row);
-   }
- }
-
  // Entering fullscreen keeps the current player and room timeline.
  const wait=el('Wait'), audio=el('Audio'), play=el('Play'), join=el('Join');
  const entry=document.getElementById('lightsOpen'), options=document.getElementById('concertOptions');
- const preference='syncwave-concert-v15';
+ const preference='syncwave-concert-lite';
  function recall(){
    let saved;
    try{saved=JSON.parse(localStorage.getItem(preference))}catch{}
@@ -2007,13 +1566,12 @@ const concert=(()=>{
    color.value=valid(saved?.color)?saved.color:'#8052eb';
    power.value=saved?.power>=5&&saved.power<=100?saved.power:80;
    speed.value=[4,7,12].includes(saved?.speed)?saved.speed:7;
-   draft={};
  }
  recall();
  const desk=el('Desk');
  let controlsTimer, monitor, wakeLock, wakePending=false;
  let interruptedUntil=0, stoppedAt=0, retried=false, noticeTimer, blockedCommand;
- let registration=0, disconnect, busySession;
+ let busySession;
  const hasVideo=()=>Boolean(state.lastRoom?.videoId);
  const preparing=()=>Boolean(pendingCommand||state.lastRoom?.status==='preparing'||state.pendingPlayTimer);
  const playerMode=()=>state.playerReady?state.player?.getPlayerState?.():undefined;
@@ -2027,25 +1585,16 @@ const concert=(()=>{
  function outputUi(){
    const current=Boolean(staged||show);
    el('DeskRow').hidden=current||active;
-   el('Choices').hidden=desk.checked||!hasVideo()||deviceMedia.onlyAudio;
-   el('Music').setAttribute('aria-pressed',!deviceMedia.audio);
-   el('Listen').setAttribute('aria-pressed',deviceMedia.audio);
-   el('DeskHint').textContent=desk.checked?'Stay in the room and control the lights.':
-     deviceMedia.audio?'Full-screen colour with synced audio.':
-     hasVideo()?'Lights around the video, with sound.':'Music starts when the host plays a track.';
    join.hidden=state.isHost&&(!current||active);
    join.textContent=active?'Back to lights':state.isHost?'Join on this device':'Join lights';
  }
- document.addEventListener('localview',()=>{if(panel.open)outputUi()});
- document.getElementById('audioChoice').addEventListener('close',()=>{outputUi();if(active)reveal()});
  function status(){
-   const current=staged||show, count=Object.keys(participants).length;
+   const current=staged||show;
    if(current)desk.checked=false;
    entry.toggleAttribute('data-live',!!current);
    entry.querySelector('span').textContent=current?'Join lights':state.isHost?'Start concert':'Join concert';
    entry.title=current?'Join the light show':state.isHost?'Start Concert Mode in 3 seconds':'Join Concert Mode';
-   el('State').textContent=staged?'Starting soon':show?show.mode+' · Live':count?count+' ready':'Lights off';
-   el('Count').textContent=count;
+   el('State').textContent=staged?'Starting soon':show?show.mode+' · Live':'Lights off';
    el('Stop').hidden=!current;
    el('End').hidden=!state.isHost||!current;
    el('End').disabled=el('Stop').disabled=!current||busy;
@@ -2053,11 +1602,7 @@ const concert=(()=>{
    el('Send').textContent=busy?'Sending…':staged?(show?'Updating…':'Starting…'):current?'Apply changes':'Start show in 3s';
    const notice=el('Notice');
    notice.hidden=!state.isHost||!current;
-   if(!notice.hidden){
-     const countText=count+' light screen'+(count===1?'':'s');
-     notice.textContent=(staged?(show?'Updating':'Starting')+' · ':show.mode+' live · ')+countText+
-       (count?'':' · Guests can tap Join lights');
-   }
+   if(current)notice.textContent=staged?'Starting soon':show.mode+' live';
    outputUi();
    if(panel.open&&!state.isHost&&(sample!==current||(!staged&&show&&el('Badge').textContent!=='Live')))preview();
    if(active)updateControls();
@@ -2070,11 +1615,10 @@ const concert=(()=>{
    el('More').open=false;panel.scrollTop=0;
    mode.value=current?.mode||mode.value||'Solid';color.value=current?.color||color.value;
    speed.value=String(current?.speed||speed.value);power.value=current?.power||power.value;
-   draft={...current?.custom};people();status();preview();
+   status();preview();
    if(!panel.open)panel.showModal();
  }
  function updateControls(){
-   el('View').hidden=deviceMedia.onlyAudio;
    const canPlay=active&&hasVideo();
    const paused=needsResume();
    const locked=!state.isHost&&!state.guestUnlocked;
@@ -2087,7 +1631,7 @@ const concert=(()=>{
    el('Sync').disabled=preparing()||!state.playerReady;
  }
  function reveal(){
-   if(!active||panel.open||document.getElementById('audioChoice').open)return;
+   if(!active||panel.open)return;
    dock.hidden=false;
    clearTimeout(hide);
    updateControls();
@@ -2104,7 +1648,7 @@ const concert=(()=>{
      // Entering from the join button is a user gesture. When a song is
      // already playing, go directly to the room time without a mute/pause.
      if(playing()&&state.lastVideoId===room.videoId){
-       state.guestUnlocked=true;memberReady();
+       state.guestUnlocked=true;
        updateRoomUi();
        state.player.unMute?.();
        schedulePlayback(room);
@@ -2152,8 +1696,6 @@ const concert=(()=>{
    noticeTimer=setTimeout(()=>{el('Sync').textContent='Sync now'},1200);
    reveal();
  };
- el('Music').onclick=()=>deviceMedia.choose('video');
- el('Listen').onclick=()=>deviceMedia.choose('audio');
  desk.onchange=outputUi;
  function keepPlaybackSynced(){
    screen.classList.add('soundLights');
@@ -2175,24 +1717,9 @@ const concert=(()=>{
    }catch{/* A denied wake lock must never prevent a show. */}
    finally{wakePending=false}
  }
- function register(){
-   if(!active||!state.roomRef)return;
-   const session=state.roomRef, serial=++registration;
-   const path='lightPhones/'+deviceId;
-   const name=state.userName||'Listener';
-   const value={name,music:true};
-   if(!disconnect){
-     disconnect=onDisconnect(child(session,path));
-     disconnect.remove().catch(()=>{});
-   }
-   update(session,{[path]:value}).catch(()=>{
-     if(serial!==registration||!active||session!==state.roomRef)return;
-     leave();open();localError('Could not join the lights. Check the room connection and try again.');
-   });
- }
  function leave(resume=true){
    if(!active)return;
-   active=false;registration++;
+   active=false;
    clearTimeout(hide);clearInterval(monitor);cancelAnimationFrame(frame);
    clearTimeout(noticeTimer);el('Sync').textContent='Sync now';blockedCommand=null;
    if(panel.open)panel.close();
@@ -2201,8 +1728,6 @@ const concert=(()=>{
    field.hidden=wait.hidden=dock.hidden=audio.hidden=true;
    interruptedUntil=performance.now()+1250;
    if(wakeLock){wakeLock.release().catch(()=>{});wakeLock=null}
-   if(state.roomRef)update(state.roomRef,{['lightPhones/'+deviceId]:null}).catch(()=>{});
-   if(disconnect){disconnect.cancel().catch(()=>{});disconnect=null}
    if(resume&&state.roomRef){
      if(playing()&&playerMode()!==1&&!preparing())resumeIfNeeded();
      entry.focus({preventScroll:true});
@@ -2238,7 +1763,7 @@ const concert=(()=>{
    // The CSS layout also covers browsers without the Fullscreen API.
    if(screen.requestFullscreen)screen.requestFullscreen().catch(()=>{});
    field.focus({preventScroll:true});
-   register();keepAwake();lastPaint=-Infinity;render();reveal();
+   keepAwake();lastPaint=-Infinity;render();reveal();
    monitor=setInterval(monitorAudio,500);
    return true;
  }
@@ -2251,7 +1776,7 @@ const concert=(()=>{
    if(next&&!show&&!active&&!desk.checked&&!enter())return;
    busySession=session;busy=true;status();
    try{
-     await update(commandRoom(),stop?{lightShow:null,lightPhones:null,lightStop:makeKey('off')}:{lightShow:next});
+     await update(commandRoom(),stop?{lightShow:null,lightStop:makeKey('off')}:{lightShow:next});
      if(next&&session===state.roomRef){
        const {mode,color,power,speed}=next;
        try{localStorage.setItem(preference,JSON.stringify({mode,color,power,speed}))}catch{}
@@ -2294,7 +1819,7 @@ const concert=(()=>{
  };
  document.addEventListener('fullscreenchange',()=>{if(active&&!document.fullscreenElement)leave()});
  document.addEventListener('keydown',e=>{
-   if(!active||panel.open||document.getElementById('audioChoice').open)return;
+   if(!active||panel.open)return;
    if(e.key==='Escape')leave();else reveal();
  });
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){schedule();keepAwake();monitorAudio()}});
@@ -2317,11 +1842,9 @@ const concert=(()=>{
      }
      return true;
    },
-   reconnect(){if(active){disconnect=null;register()}},
    receive(room){
      if(blockedCommand!==room.commandId||room.status!=='playing')blockedCommand=null;
      const s=room.lightShow;
-     participants=room.lightPhones||{};
      entry.disabled=options.disabled=false;
      const stopped=stopId!==undefined&&stopId!==(room.lightStop||'');
      stopId=room.lightStop||'';
@@ -2335,17 +1858,12 @@ const concert=(()=>{
      }else if(stopped||known){
        clearTimeout(timer);known='';staged=show=null;leave();
      }
-     const list=JSON.stringify(participants);
-     if(list!==lastList){
-       lightSlot=Math.max(0,Object.keys(participants).sort().indexOf(deviceId));
-       if(panel.open)people();
-     }
-     lastList=list;status();
+     status();
    },
    reset(){
      clearTimeout(timer);clearTimeout(controlsTimer);leave(false);panel.close();
      staged=show=null;known='';stopId=undefined;busySession=null;busy=false;
-     interruptedUntil=0;desk.checked=false;participants={};lastList='';entry.disabled=options.disabled=true;
+     interruptedUntil=0;desk.checked=false;entry.disabled=options.disabled=true;
    }
  };
 })();

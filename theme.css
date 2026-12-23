@@ -629,44 +629,7 @@ body.lit .soundLights:not(.empty) .lightOrbit{display:none}
 #app #unlockSyncRow{padding:12px 0}
 #app .queue-entry .queue-title{line-clamp:2}
 
-/* Local playback choices */
-.modeRow{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:10px}
-#app .modeRow #syncStatus{margin:0;float:none}
-.mediaSwitch{display:inline-flex;gap:3px;padding:3px;background:var(--card);border-radius:15px}
-#app .mediaSwitch button{display:flex;align-items:center;justify-content:center;gap:6px;font:600 13px Sans;
- padding:0 13px;min-height:36px;border:none;background:transparent;color:var(--muted);border-radius:12px;cursor:pointer}
-#app .mediaSwitch button[aria-pressed=true]{color:var(--bg);background:var(--green);box-shadow:0 1px 3px #0001}
-#app .mediaSwitch button:disabled{cursor:default;opacity:.55}
-#app .mediaSwitch svg{width:16px;height:16px}
-#app .mediaSwitch[hidden],#app #roomMedia[hidden],#app #audioArt[hidden],#app #mediaResume[hidden],#app #player[hidden]{display:none!important}
-#app #roomMedia,#audioArt{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-#audioArt{display:grid;place-items:center;background:radial-gradient(ellipse at 70% 10%,#526440,transparent 65%),linear-gradient(140deg,#183d34,#112016)}
-#audioArt .mini-vinyl{width:clamp(92px,20vw,250px);margin:0;box-shadow:0 16px 35px #0006}
-#audioArt .mini-vinyl:before{background:repeating-radial-gradient(circle,#f4ca87 0 4px,#dc9f62 5px 7px)}
-#app .audioView #roomMedia{visibility:hidden}
-#app .audioView #videoWrap{aspect-ratio:2.6}
-#app .audioView #ccFullscreen,#app .audioView #guestFullscreen{display:none}
-#app .soundLights.audioView .video-section{display:none!important}
-body.lit #app .screen.soundLights.audioView #lightWait{inset:0;padding-bottom:76px}
-body.lit .screen>:not(#lightField,#lightWait,#lightDock,#lightAudio,#lightPanel,#audioChoice,.video-section){display:none!important}
-#app #audioChoice{margin:auto;padding:24px;width:min(405px,94vw);border:0;border-radius:22px;background:var(--bg);color:var(--text);font:500 15px/1.5 Sans}
-#audioChoice::backdrop{background:#07120fc4}
-#audioChoice h2{font:30px var(--title);margin-bottom:12px}
-#audioChoice p{margin:10px 0;color:var(--muted);overflow-wrap:anywhere}
-#audioChoice #audioTrack{font-weight:700;color:var(--text)}
-#audioChoice #audioError{color:var(--danger)}
-#audioChoice button,#mediaResume{cursor:pointer;border:0;background:var(--green);color:var(--bg);border-radius:16px;padding:13px;font:600 14px Sans;width:100%}
-#audioChoice #cancelAudio{color:var(--green);background:transparent;margin-top:4px}
-#mediaResume{margin:8px 0}
-#shareMediaNote{grid-column:1/-1;font:500 13px/1.45 Sans;color:var(--muted)}
-@media(max-width:430px){
- #app .mediaSwitch button{padding:0 9px;font-size:12px}
- #lightAudio button{font-size:13px;padding:0 11px}
-}
-@media(max-width:365px){#app .mediaSwitch svg{display:none}}
-@media(max-height:500px) and (orientation:landscape) and (min-width:590px){
- body.lit #lightAudio{width:34%;flex-wrap:wrap;justify-content:center}
-}
+body.lit .screen>:not(#lightField,#lightWait,#lightDock,#lightAudio,#lightPanel,.video-section){display:none!important}
 #lightPanel #lightPreview{margin-bottom:15px;height:clamp(76px,12dvh,106px)}
 #lightPanel #lightEffects{margin-top:14px}
 #lightPanel #lightJoin{margin-bottom:var(--pad)}
@@ -682,35 +645,6 @@ body.lit .screen>:not(#lightField,#lightWait,#lightDock,#lightAudio,#lightPanel,
 #lightPanel #lightChoices button{height:42px}
 #lightPanel #lightDeskHint{font-size:13px}
 #lightPanel #lightPalette .lightRow{margin-top:12px}
-#lightPanel #lightClose{flex:none}
-
-/* Room controls and participants */
-#app #viewerChip{font-family:Sans;min-height:38px;cursor:pointer;padding:0 10px;
- background:var(--card);color:var(--green);gap:5px;border-radius:24px;white-space:nowrap}
-#app #viewerChip:hover,#app #concertOptions:hover{background:var(--green-dim)}
-#app #viewerChip svg:last-child{fill:none;width:13px}
-#app #drawerVolBtn[hidden]{display:none}
-#app .people{margin:auto;width:min(430px,94vw);max-height:89dvh;overflow:auto;border:0;border-radius:24px;
- background:var(--bg);color:var(--text);padding:clamp(17px,5vw,25px);box-shadow:0 18px 65px #05130f44;
- font:500 15px/1.45 Sans,sans-serif;overscroll-behavior:contain}
-.people::backdrop{background:#06140fb8;backdrop-filter:blur(5px)}
-.people header,.people footer,.people li{display:flex;align-items:center;gap:12px}
-.people header{justify-content:space-between;margin-bottom:8px}
-.people h2{font:400 29px/1.12 var(--title);letter-spacing:-.04em}
-.people li{padding:14px 0;border-bottom:1px solid var(--border)}
-.people li div{min-width:0;flex:1}
-.people strong{overflow-wrap:anywhere;font-weight:700}
-.people small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
-.people i{display:grid;place-items:center;border-radius:50%;width:38px;height:38px;background:var(--green-dim);
- color:var(--green);font:21px var(--title);flex:none}
-.people p{margin-top:16px;font-size:14px;color:var(--muted);line-height:1.55}
-#handoffProblem{color:var(--danger)}
-.people button{cursor:pointer;padding:0 14px;min-height:40px;background:var(--card);border:1px solid var(--border);
- border-radius:24px;color:var(--green);font:600 14px Sans;white-space:nowrap}
-.people button:disabled{cursor:default;opacity:.5}
-.people #peopleClose{border:0;width:40px;font-size:24px;padding:0}
-.people footer button{flex:1;min-height:46px}
-.people li button:not(:disabled),.people #doTransfer{color:var(--bg);background:var(--green)}
 #app #lightBar{display:flex;gap:0}
 #app #lightsOpen{background:var(--green-dim);color:var(--green);height:44px;padding-inline:14px;
  border-radius:24px 0 0 24px;border-right:0;white-space:nowrap}
@@ -727,9 +661,6 @@ body.lit .screen>:not(#lightField,#lightWait,#lightDock,#lightAudio,#lightPanel,
 #app #timingPanel[open] summary{flex-wrap:wrap;justify-content:flex-start}
 #app #timingReadout{overflow-wrap:anywhere;margin:0}
 #app #prevButton{display:none}
-#app #audioArt .mini-vinyl:before{background:conic-gradient(#f4ca87,#cc7849 50%,#ffda90 50%,#d99848)}
-@keyframes spinDisc{to{transform:rotate(360deg)}}
-#app .spinning #audioArt .mini-vinyl{animation:spinDisc 4s linear infinite}
 @keyframes easeUp{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
 @keyframes easeIn{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference){
@@ -753,7 +684,7 @@ body.lit .screen>:not(#lightField,#lightWait,#lightDock,#lightAudio,#lightPanel,
  #app .header-right{gap:7px}
  #app #viewerChip{font-size:12px}
  #app #videoTitle{font-size:19px;line-height:1.2}
- #app #controlHelp{display:none}
+ 
  #app #scrollBody{padding-top:6px}
  #app .now-playing-row{padding-top:10px}
  #app .modeRow{margin-bottom:6px}
@@ -786,7 +717,7 @@ body.lit .screen>:not(#lightField,#lightWait,#lightDock,#lightAudio,#lightPanel,
  #app .pb-left{grid-template-columns:0 40px 48px 40px 40px;gap:3px}
  #app #playPauseButton{width:48px;height:48px}
  #app #videoTitle{font-size:18px}
- #app #lightState,#app #controlHelp{display:none}
+ #app #lightState,
  #app #hostToolbar #videoUrlInput::placeholder{font-size:12px}
  #app .room-tools .switcher button{gap:4px;font-size:12px}
 }

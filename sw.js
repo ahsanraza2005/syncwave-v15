@@ -1,5 +1,5 @@
-const cacheName='syncwave-olive-v15';
-const files=['SyncWave-Logo.png','offline.html','wave-192.png','wave-512.png','wave-180.png','manifest.webmanifest','theme.css?v=stage15','qr-code.js'];
+const cacheName='syncwave-olive-v16';
+const files=['SyncWave-Logo.png','offline.html','wave-192.png','wave-512.png','wave-180.png','manifest.webmanifest','theme.css?v=stage16','qr-code.js'];
 const assets=new Set(files.map(f=>new URL(f,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(cacheName).then(c=>c.addAll(files))));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
