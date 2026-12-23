@@ -1,0 +1,101 @@
+{
+  "rules": {
+    "roomsV15": {
+      "$room": {
+        ".read": "auth != null && (!data.exists() || data.child('hostId').val() === auth.uid || data.child('members').child(auth.uid).exists() || (root.child('roomsV15').child($room).child('requirePermission').val() === false || root.child('roomsV15').child($room).child('joinRequests').child(auth.uid).child('approved').val() === true))",
+        ".write": "auth != null && ((!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('members').child(auth.uid).child('ready').val() === true) || (data.child('hostId').val() === auth.uid && !newData.exists()))",
+        ".validate": "newData.hasChildren(['roomId','hostId','hostName','requirePermission','status']) && newData.child('roomId').val() === $room",
+        "hostId": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid && data.parent().child('status').val() !== 'preparing' && newData.isString() && data.parent().child('members').child(newData.val()).child('ready').val() === true",
+          ".validate": "newData.isString() && newData.parent().child('members').child(newData.val()).child('name').val() === newData.parent().child('hostName').val()"
+        },
+        "hostName": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid",
+          ".validate": "newData.isString() && newData.val().length <= 24"
+        },
+        "requirePermission": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid",
+          ".validate": "newData.isBoolean()"
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && $uid === auth.uid && (!newData.exists() || (root.child('roomsV15').child($room).exists() && ((root.child('roomsV15').child($room).child('requirePermission').val() === false || root.child('roomsV15').child($room).child('joinRequests').child(auth.uid).child('approved').val() === true) || data.exists() || root.child('roomsV15').child($room).child('hostId').val() === auth.uid)))",
+            ".validate": "newData.hasChildren(['name','ready']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 24 && newData.child('ready').isBoolean()"
+          }
+        },
+        "joinRequests": {
+          "$uid": {
+            ".read": "auth != null && $uid === auth.uid",
+            ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid || (auth != null && $uid === auth.uid && (!newData.exists() || (root.child('roomsV15').child($room).exists() && !newData.child('approved').exists())))",
+            ".validate": "newData.child('userId').val() === $uid && newData.child('userName').isString() && newData.child('userName').val().length <= 24"
+          }
+        },
+        "messages": {
+          "$msg": {
+            ".write": "auth != null && root.child('roomsV15').child($room).child('members').child(auth.uid).exists() && !data.exists() && (newData.child('userId').val() === auth.uid || newData.child('userId').val() === 'system')",
+            ".validate": "newData.child('text').isString() && newData.child('text').val().length <= 180 && newData.child('userName').isString()"
+          }
+        },
+        "queue": {
+          "$item": {
+            ".write": "auth != null && root.child('roomsV15').child($room).child('members').child(auth.uid).exists() && ((!data.exists() && newData.child('addedBy').val() === auth.uid) || (!newData.exists() && (data.child('addedBy').val() === auth.uid || root.child('roomsV15').child($room).child('hostId').val() === auth.uid)))",
+            ".validate": "newData.child('videoId').isString() && newData.child('title').isString()"
+          }
+        },
+        "updatedAt": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('members').child(auth.uid).exists() || auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid",
+          ".validate": "newData.isNumber()"
+        },
+        "lightPhones": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid",
+          "$uid": {
+            ".write": "auth != null && $uid === auth.uid && (!newData.exists() || (auth != null && root.child('roomsV15').child($room).child('members').child(auth.uid).exists() && newData.child('music').val() === true && newData.child('name').isString()))"
+          }
+        },
+        "readyDevices": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid",
+          "$uid": {
+            ".write": "auth != null && $uid === auth.uid && auth != null && root.child('roomsV15').child($room).child('members').child(auth.uid).exists() && newData.isString() && newData.val() === root.child('roomsV15').child($room).child('commandId').val()"
+          }
+        },
+        "lightShow": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "lightStop": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "syncRequest": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "videoId": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "title": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "guestVolume": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "status": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "seekTo": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "playAt": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "leadMs": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "commandId": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        },
+        "clockProtocol": {
+          ".write": "auth != null && root.child('roomsV15').child($room).child('hostId').val() === auth.uid"
+        }
+      }
+    }
+  }
+}

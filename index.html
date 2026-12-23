@@ -1,0 +1,1528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>SyncWave · Watch together</title>
+<meta name="sw-build" content="15">
+<script>try{document.documentElement.classList.toggle('night',localStorage.getItem('waveNight')==='1')}catch{}</script>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./wave-192.png">
+<link rel="apple-touch-icon" href="./wave-180.png">
+<meta name="theme-color" content="#f8f4ea">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script defer src="./pwa.js?v=stage7"></script>
+  <style>
+    /* ─── TOKENS ──────────────────────────────────────────────── */
+    :root {
+      --bg:         #0a0a0a;
+      --surface:    #111111;
+      --card:       #181818;
+      --card-2:     #1f1f1f;
+      --border:     rgba(255,255,255,0.07);
+      --border-md:  rgba(255,255,255,0.13);
+      --green:      #22c55e;
+      --green-dim:  rgba(56,86,45,0.12);
+      --green-glow: rgba(56,86,45,0.28);
+      --text:       #f2f2f2;
+      --muted:      #888;
+      --dim:        #444;
+      --danger:     #ef4444;
+      --amber:      #f59e0b;
+      --r-xs: 6px; --r-sm: 10px; --r-md: 14px; --r-lg: 18px; --r-xl: 24px; --r-pill: 999px;
+      --header-h: 56px;
+      --bottom-h: 72px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    /* ─── RESET ───────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow-x: hidden; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+    input, select, button, textarea {
+      font-family: inherit;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+
+    /* ─── ANIMATIONS ──────────────────────────────────────────── */
+    @keyframes fadeUp   { from { opacity:0; transform:translateY(10px) } to { opacity:1; transform:none } }
+    @keyframes pulse    { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    @keyframes slideIn  { from { transform:translateX(-100%) } to { transform:none } }
+    @keyframes toastIn  { from { opacity:0; transform:translateY(8px) scale(.97) } to { opacity:1; transform:none } }
+    @keyframes spin     { to { transform:rotate(360deg) } }
+
+    /* ─── APP SHELL ───────────────────────────────────────────── */
+    #app {
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+      min-height: 100vh;
+      position: relative;
+    }
+
+    /* ─── HEADER ──────────────────────────────────────────────── */
+    .header {
+      position: sticky; top: 0; z-index: 40;
+      height: var(--header-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center;
+      padding: 0 14px;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .header-menu-btn {
+      width: 38px; height: 38px; border-radius: var(--r-sm);
+      background: transparent; border: none;
+      color: var(--text); cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: background .15s;
+      flex-shrink: 0;
+    }
+    .header-menu-btn:hover { background: var(--card); }
+    .header-menu-btn svg { width: 20px; height: 20px; fill: currentColor; }
+    .header-title {
+      font-family: 'Syne', sans-serif;
+      font-size: 1.15rem; font-weight: 800;
+      letter-spacing: -.03em; flex: 1;
+      text-align: center;
+    }
+    .header-title span { color: var(--green); }
+    .header-right {
+      display: flex; align-items: center; gap: 8px;
+      flex-shrink: 0;
+    }
+    .viewer-chip {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 5px 10px; border-radius: var(--r-pill);
+      background: var(--card); border: 1px solid var(--border);
+      font-size: 0.75rem; font-weight: 600; color: var(--muted);
+    }
+    .viewer-chip svg { width: 14px; height: 14px; fill: currentColor; }
+    .role-badge {
+      padding: 4px 10px; border-radius: var(--r-pill);
+      font-size: 0.72rem; font-weight: 700;
+      background: var(--green-dim);
+      border: 1px solid rgba(56,86,45,.25);
+      color: var(--green);
+    }
+
+    /* Room info bar (under header, shows when connected) */
+    .room-bar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      display: flex; align-items: center; gap: 8px;
+      font-size: 0.78rem; font-weight: 500;
+    }
+    .room-bar.hidden { display: none; }
+    .room-bar-id {
+      font-weight: 700; color: var(--text);
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--r-xs);
+      padding: 3px 8px;
+    }
+    .room-bar-copy {
+      background: none; border: none; cursor: pointer;
+      color: var(--muted); font-size: 0.85rem;
+      padding: 2px 6px; border-radius: 4px;
+      transition: color .15s;
+    }
+    .room-bar-copy:hover { color: var(--green); }
+
+    /* ─── SCROLL BODY ─────────────────────────────────────────── */
+    .scroll-body {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding-bottom: calc(var(--bottom-h) + var(--safe-bottom) + 8px);
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* ─── VIDEO SECTION ───────────────────────────────────────── */
+    .video-section { background: #000; position: relative; }
+    .video-wrap {
+      width: 100%;
+      aspect-ratio: 16/9;
+      position: relative;
+      background: #000;
+    }
+    #player, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #player iframe { width:100%; height:100%; display:block; border:0; pointer-events:none; }
+    #playerBlocker  { position:absolute; inset:0; z-index:1; background:transparent; }
+    #overlay {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      text-align: center; padding: 20px;
+      background: linear-gradient(160deg, rgba(0,0,0,.05) 0%, rgba(0,0,0,.7) 100%);
+      z-index: 3;
+    }
+    .overlay-icon {
+      width: 56px; height: 56px; border-radius: 50%;
+      background: var(--green-dim);
+      border: 1px solid rgba(56,86,45,.3);
+      display: flex; align-items: center; justify-content: center; margin-bottom: 12px;
+    }
+    .overlay-icon svg { width: 24px; height: 24px; fill: var(--green); }
+    #overlayTitle { font-family:'Syne',sans-serif; font-size:1.1rem; font-weight:700; margin-bottom:6px; }
+    #overlayText  { font-size:0.8rem; color:var(--muted); max-width:280px; line-height:1.6; }
+    .sp-btn-link  { display:inline-flex; align-items:center; justify-content:center;
+                    min-width:140px; text-decoration:none; margin-top:12px; }
+
+    /* Progress bar overlay */
+    .video-progress {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      height: 3px; background: rgba(255,255,255,.12); z-index: 5;
+      cursor: pointer;
+    }
+    .video-progress-fill {
+      height: 100%; background: var(--green);
+      width: 0%; transition: width .3s linear;
+    }
+
+    /* ─── NOW PLAYING ROW ─────────────────────────────────────── */
+    .now-playing-row {
+      padding: 14px 14px 10px;
+      border-bottom: 1px solid var(--border);
+      animation: fadeUp .35s ease both;
+    }
+    .np-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 0.68rem; font-weight: 700;
+      color: var(--green);
+      background: var(--green-dim);
+      border: 1px solid rgba(56,86,45,.2);
+      border-radius: var(--r-pill);
+      padding: 3px 9px;
+      margin-bottom: 8px;
+      letter-spacing: .04em;
+    }
+    .np-badge .dot {
+      width: 5px; height: 5px; border-radius: 50%;
+      background: var(--green); animation: pulse 2s infinite;
+    }
+    .np-title {
+      font-size: 1rem; font-weight: 700;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      margin-bottom: 2px;
+    }
+    .np-sub { font-size: 0.76rem; color: var(--muted); }
+
+    /* Host URL toolbar (inside now-playing row) */
+    .host-toolbar {
+      margin-top: 10px;
+      display: flex; gap: 6px;
+    }
+    .host-toolbar.hidden { display: none; }
+    .host-toolbar .ht-input {
+      flex: 1;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      padding: 9px 12px;
+      color: var(--text);
+      font-size: 0.82rem;
+      outline: none;
+    }
+    .host-toolbar .ht-input:focus { border-color: var(--border-md); }
+    .host-toolbar .ht-input::placeholder { color: var(--dim); }
+    .host-toolbar .ht-btn {
+      background: var(--green); color: #fff;
+      border: none; border-radius: var(--r-sm);
+      font-size: 0.8rem; font-weight: 700;
+      padding: 9px 14px; cursor: pointer;
+      white-space: nowrap; transition: filter .15s;
+    }
+    .host-toolbar .ht-btn:hover { filter: brightness(1.1); }
+    .host-toolbar .ht-btn-ghost {
+      background: var(--card); color: var(--muted);
+      border: 1px solid var(--border-md);
+    }
+    .host-toolbar .ht-btn-ghost:hover { color: var(--text); background: var(--card-2); }
+
+    /* ─── PLAYBACK CONTROLS ───────────────────────────────────── */
+    .playback-controls {
+      padding: 12px 14px;
+      display: flex; align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .pb-left { display: flex; align-items: center; gap: 10px; }
+    .ctrl-btn {
+      background: none; border: none; cursor: pointer;
+      color: var(--muted); display: flex; align-items: center; justify-content: center;
+      width: 44px; height: 44px; border-radius: 50%;
+      transition: color .15s, background .15s;
+    }
+    .ctrl-btn:hover:not(:disabled) { color: var(--text); background: var(--card-2); }
+    .ctrl-btn:disabled { opacity: .3; cursor: not-allowed; }
+    .ctrl-btn svg { width: 20px; height: 20px; fill: currentColor; }
+    .play-main {
+      width: 52px; height: 52px;
+      background: var(--green); color: #fff;
+      border: none; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: filter .15s, transform .15s;
+      flex-shrink: 0;
+    }
+    .play-main:hover:not(:disabled) { filter: brightness(1.15); transform: scale(1.05); }
+    .play-main:disabled { opacity: .35; cursor: not-allowed; transform: none; }
+    .play-main svg { width: 22px; height: 22px; fill: currentColor; }
+    .pb-right { display: flex; align-items: center; gap: 8px; }
+    .sync-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      border-radius: var(--r-pill); padding: 6px 12px;
+      font-size: 0.72rem; font-weight: 700;
+      border: 1px solid var(--border); background: var(--card);
+    }
+    .sync-pill .sdot { width:6px; height:6px; border-radius:50%; background:currentColor; }
+    .sync-pill.waiting { color: var(--amber); }
+    .sync-pill.ready   { color: var(--green); }
+
+    /* Host controller (progress + vol) */
+    .host-ctrl {
+      padding: 10px 14px 12px;
+      display: flex; flex-direction: column; gap: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .host-ctrl.hidden { display: none; }
+    .cc-progress-row { display: flex; align-items: center; gap: 8px; }
+    .cc-time { font-size: 0.68rem; font-family: monospace; color: var(--muted); min-width: 34px; text-align: center; }
+    .cc-bar-track {
+      flex: 1; height: 4px; background: var(--card-2);
+      border-radius: 999px; position: relative; cursor: pointer;
+      transition: height .15s;
+    }
+    .cc-bar-track:hover { height: 6px; }
+    .cc-bar-fill { height:100%; background:var(--green); border-radius:999px; width:0%; transition:width .3s linear; pointer-events:none; }
+    .cc-bar-thumb {
+      position:absolute; top:50%; left:0; transform:translate(-50%,-50%);
+      width:12px; height:12px; border-radius:50%; background:#fff;
+      pointer-events:none; opacity:0; transition:opacity .15s;
+    }
+    .cc-bar-track:hover .cc-bar-thumb { opacity:1; }
+    .cc-extras { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .cc-vol-group {
+      display: flex; align-items: center; gap: 5px;
+      font-size: 0.7rem; color: var(--muted);
+    }
+    .cc-vol-group label { white-space: nowrap; min-width: 52px; font-weight: 500; }
+    .cc-vol-slider {
+      -webkit-appearance: none; appearance: none;
+      width: 70px; height: 3px; border-radius: 999px;
+      background: var(--card-2); outline: none; cursor: pointer;
+    }
+    .cc-vol-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 12px; height: 12px;
+      border-radius: 50%; background: var(--green); cursor: pointer;
+    }
+    .cc-vol-val { min-width: 24px; font-family: monospace; font-size: 0.68rem; }
+    .cc-seek-btns { display: flex; gap: 4px; }
+    .cc-seek-btn {
+      background: var(--card-2); border: 1px solid var(--border-md);
+      border-radius: var(--r-xs); color: var(--muted);
+      font-size: 0.72rem; font-weight: 600; padding: 5px 10px; cursor: pointer;
+      transition: background .15s, color .15s;
+    }
+    .cc-seek-btn:hover { background: var(--card); color: var(--text); }
+    .cc-seek-btn:disabled { opacity: .3; cursor: not-allowed; }
+
+    /* Guest vol row */
+    .guest-vol-row {
+      display: none; align-items: center; gap: 8px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.78rem; color: var(--muted);
+    }
+    .guest-vol-row.visible { display: flex; }
+    .guest-vol-row label { white-space: nowrap; font-weight: 500; }
+
+    /* Unlock sync btn */
+    .unlock-row {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .unlock-row.hidden { display: none; }
+
+    /* ─── COLLAPSIBLE SECTION ─────────────────────────────────── */
+    .collapsible {
+      border-bottom: 1px solid var(--border);
+    }
+    .collapsible-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px;
+      cursor: pointer; user-select: none;
+      transition: background .12s;
+    }
+    .collapsible-head:active { background: var(--card); }
+    .ch-left { display: flex; align-items: center; gap: 10px; }
+    .ch-title { font-size: 0.9rem; font-weight: 600; }
+    .ch-count {
+      min-width: 20px; height: 20px; padding: 0 6px;
+      border-radius: 999px;
+      background: var(--green-dim); color: var(--green);
+      border: 1px solid rgba(56,86,45,.2);
+      font-size: 0.65rem; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .ch-badge-amber {
+      background: rgba(245,158,11,.12); color: var(--amber);
+      border-color: rgba(245,158,11,.25);
+    }
+    .ch-arrow {
+      font-size: 0.7rem; color: var(--muted);
+      transition: transform .25s;
+    }
+    .ch-arrow.open { transform: rotate(180deg); }
+    .collapsible-body {
+      max-height: 0; overflow: hidden;
+      transition: max-height .3s ease;
+    }
+    .collapsible-body.open { max-height: 9999px; }
+    .cb-inner { padding: 0 14px 14px; }
+
+    /* ─── QUEUE PANEL ─────────────────────────────────────────── */
+    .queue-add-row {
+      display: flex; gap: 6px; margin-bottom: 12px;
+    }
+    .queue-add-row input {
+      flex: 1; background: var(--card);
+      border: 1px solid var(--border); border-radius: var(--r-sm);
+      padding: 9px 12px; color: var(--text);
+      font-size: 0.82rem; outline: none;
+    }
+    .queue-add-row input:focus { border-color: var(--border-md); }
+    .queue-add-row input::placeholder { color: var(--dim); }
+    .queue-add-btn {
+      background: var(--green); color: #fff;
+      border: none; border-radius: var(--r-sm);
+      font-size: 0.8rem; font-weight: 700;
+      padding: 9px 16px; cursor: pointer; white-space: nowrap;
+      transition: filter .15s;
+    }
+    .queue-add-btn:hover { filter: brightness(1.1); }
+    .queue-add-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+    .queue-entry {
+      display: grid; grid-template-columns: 54px 1fr auto;
+      gap: 10px; align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .queue-entry:last-child { border-bottom: none; }
+    .queue-thumb {
+      width: 54px; height: 32px; border-radius: 4px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; overflow: hidden;
+      position: relative;
+    }
+    .queue-thumb svg { width: 16px; height: 16px; fill: var(--dim); }
+    .queue-now-playing {
+      position: absolute; inset: 0;
+      background: rgba(56,86,45,.15);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .queue-now-playing svg { width: 16px; height: 16px; fill: var(--green); }
+    .queue-meta { min-width: 0; }
+    .queue-title  { font-size: 0.82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .queue-sub    { font-size: 0.69rem; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .queue-actions { display: flex; gap: 4px; flex-shrink: 0; }
+    .icon-btn {
+      width: 32px; height: 32px; border-radius: 50%;
+      border: 1px solid var(--border); background: transparent;
+      color: var(--muted); cursor: pointer; font-size: 0.9rem;
+      display: flex; align-items: center; justify-content: center;
+      transition: all .15s;
+    }
+    .icon-btn:hover:not(:disabled) { background: var(--card-2); color: var(--text); border-color: var(--border-md); }
+    .icon-btn:disabled { opacity: .3; cursor: not-allowed; }
+    .empty-state {
+      padding: 20px 0; text-align: center;
+      color: var(--dim); font-size: 0.78rem; line-height: 1.6;
+    }
+
+    /* ─── YOUTUBE SEARCH ──────────────────────────────────────── */
+    .yt-search-wrap { margin-bottom: 10px; }
+    .yt-search-bar {
+      display: flex; gap: 6px; margin-bottom: 8px;
+    }
+    .yt-search-bar input {
+      flex: 1; background: var(--card);
+      border: 1px solid var(--border); border-radius: var(--r-sm);
+      padding: 9px 12px; color: var(--text); font-size: 0.82rem; outline: none;
+    }
+    .yt-search-bar input:focus { border-color: var(--border-md); }
+    .yt-search-bar input::placeholder { color: var(--dim); }
+    .yt-search-btn {
+      background: #ff4444; color: #fff; border: none;
+      border-radius: var(--r-sm); padding: 9px 14px;
+      font-size: 0.8rem; font-weight: 700; cursor: pointer;
+      white-space: nowrap; transition: filter .15s;
+    }
+    .yt-search-btn:hover { filter: brightness(1.1); }
+    .yt-search-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .yt-results { display: flex; flex-direction: column; }
+    .yt-result-item {
+      display: grid; grid-template-columns: 80px 1fr auto;
+      gap: 8px; align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .yt-result-item:last-child { border-bottom: none; }
+    .yt-thumb {
+      width: 80px; height: 45px;
+      border-radius: var(--r-xs); object-fit: cover;
+      background: var(--card-2); display: block;
+    }
+    .yt-thumb-ph {
+      width: 80px; height: 45px;
+      border-radius: var(--r-xs); background: var(--card-2);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .yt-thumb-ph svg { width: 18px; height: 18px; fill: var(--dim); }
+    .yt-meta { min-width: 0; }
+    .yt-title {
+      font-size: 0.78rem; font-weight: 600; line-height: 1.35;
+      overflow: hidden; display: -webkit-box;
+      -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    }
+    .yt-channel { font-size: 0.67rem; color: var(--muted); margin-top: 2px; }
+    .yt-duration { font-size: 0.67rem; color: var(--dim); font-family: monospace; }
+    .yt-btns { display: flex; flex-direction: column; gap: 3px; flex-shrink: 0; }
+    .yt-btn {
+      border: none; border-radius: var(--r-xs);
+      font-size: 0.7rem; font-weight: 700;
+      padding: 5px 8px; cursor: pointer; white-space: nowrap;
+      transition: filter .15s;
+    }
+    .yt-btn-play  { background: var(--green); color: #fff; }
+    .yt-btn-play:hover { filter: brightness(1.1); }
+    .yt-btn-queue { background: var(--card-2); color: var(--muted); border: 1px solid var(--border-md); }
+    .yt-btn-queue:hover { color: var(--text); }
+    .yt-btn:disabled { opacity: .35; cursor: not-allowed; }
+    .yt-loading {
+      display: flex; align-items: center; justify-content: center;
+      gap: 8px; padding: 20px;
+      color: var(--muted); font-size: 0.78rem;
+    }
+    .yt-spinner {
+      width: 16px; height: 16px;
+      border: 2px solid var(--border-md);
+      border-top-color: var(--green);
+      border-radius: 50%; animation: spin .7s linear infinite;
+    }
+    .yt-empty { padding: 16px 0; text-align: center; color: var(--dim); font-size: 0.78rem; line-height: 1.5; }
+    .yt-error { padding: 12px 0; color: var(--danger); font-size: 0.76rem; text-align: center; }
+
+    /* ─── CHAT PANEL ──────────────────────────────────────────── */
+    .chat-feed {
+      display: flex; flex-direction: column; gap: 10px;
+      margin-bottom: 10px;
+    }
+    .chat-message { display: flex; align-items: flex-start; gap: 8px; }
+    .chat-message.self { flex-direction: row-reverse; }
+    .chat-avatar {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--card-2); border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.65rem; font-weight: 700; flex-shrink: 0;
+      color: var(--green);
+    }
+    .chat-bubble-wrap { min-width: 0; max-width: 78%; }
+    .chat-meta { font-size: 0.65rem; color: var(--dim); margin-bottom: 3px; }
+    .chat-message.self .chat-meta { text-align: right; }
+    .chat-bubble {
+      background: var(--card-2); border: 1px solid var(--border);
+      border-radius: 12px; padding: 8px 10px;
+      font-size: 0.82rem; line-height: 1.5; word-break: break-word;
+    }
+    .chat-message.self .chat-bubble {
+      background: var(--green-dim);
+      border-color: rgba(56,86,45,.15);
+    }
+    .chat-form {
+      display: grid; grid-template-columns: 1fr auto; gap: 6px;
+    }
+    .chat-form input {
+      background: var(--card);
+      border: 1px solid var(--border); border-radius: var(--r-pill);
+      padding: 10px 14px; color: var(--text); font-size: 0.82rem; outline: none;
+    }
+    .chat-form input:focus { border-color: var(--border-md); }
+    .chat-form input::placeholder { color: var(--dim); }
+    .chat-send-btn {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: var(--green); color: #fff;
+      border: none; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: filter .15s;
+    }
+    .chat-send-btn:hover { filter: brightness(1.1); }
+    .chat-send-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .chat-send-btn svg { width: 16px; height: 16px; fill: currentColor; }
+
+    /* ─── DRAWER OVERLAY ──────────────────────────────────────── */
+    .drawer-overlay {
+      position: fixed; inset: 0; z-index: 80;
+      background: rgba(0,0,0,.7);
+      opacity: 0; pointer-events: none;
+      transition: opacity .25s;
+    }
+    .drawer-overlay.open { opacity: 1; pointer-events: auto; }
+    .drawer {
+      position: fixed; top: 0; left: 0; bottom: 0; z-index: 90;
+      width: min(300px, 88vw);
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      transform: translateX(-100%);
+      transition: transform .28s cubic-bezier(.22,1,.36,1);
+      overflow-y: auto;
+    }
+    .drawer.open { transform: none; }
+
+    /* Drawer header */
+    .drawer-header {
+      display: flex; align-items: center; gap: 10px;
+      padding: 16px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .drawer-avatar {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: var(--green-dim);
+      border: 1px solid rgba(56,86,45,.25);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.9rem; font-weight: 700; color: var(--green);
+      flex-shrink: 0;
+    }
+    .drawer-user-info { flex: 1; min-width: 0; }
+    .drawer-user-name { font-size: 0.88rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .drawer-user-role { font-size: 0.72rem; color: var(--muted); margin-top: 1px; }
+    .drawer-close {
+      background: none; border: none; cursor: pointer;
+      color: var(--muted); font-size: 1.2rem;
+      width: 32px; height: 32px;
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 50%; transition: background .15s;
+    }
+    .drawer-close:hover { background: var(--card-2); }
+
+    /* Drawer sections */
+    .drawer-section { padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .drawer-section:last-child { border-bottom: none; }
+    .drawer-section-title {
+      font-size: 0.62rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: .1em;
+      color: var(--dim); padding: 6px 14px 4px;
+    }
+    .drawer-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px 14px;
+      font-size: 0.85rem; font-weight: 500; color: var(--muted);
+      cursor: pointer; transition: background .12s, color .12s;
+      border: none; background: none; width: 100%; text-align: left;
+    }
+    .drawer-item:hover { background: var(--card); color: var(--text); }
+    .drawer-item svg { width: 18px; height: 18px; fill: currentColor; flex-shrink: 0; }
+    .drawer-item-badge {
+      margin-left: auto;
+      min-width: 18px; height: 18px; padding: 0 5px;
+      border-radius: 999px; background: var(--amber); color: #fff;
+      font-size: 0.62rem; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .drawer-item.danger { color: var(--danger); }
+    .drawer-item.danger:hover { background: rgba(239,68,68,.08); }
+
+    /* Drawer sub-panels (inline content) */
+    .drawer-sub {
+      padding: 0 14px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .drawer-sub.hidden { display: none; }
+    .d-input {
+      width: 100%; background: var(--card);
+      border: 1px solid var(--border); border-radius: var(--r-sm);
+      padding: 9px 12px; color: var(--text); font-size: 0.82rem; outline: none;
+    }
+    .d-input:focus { border-color: var(--border-md); }
+    .d-input::placeholder { color: var(--dim); }
+    .d-input option { background: var(--card); color: var(--text); }
+    .d-btn {
+      width: 100%; border: none; border-radius: var(--r-pill);
+      padding: 11px 16px; font-size: 0.82rem; font-weight: 700;
+      cursor: pointer; transition: filter .15s, background .15s;
+    }
+    .d-btn:disabled { opacity: .35; cursor: not-allowed; }
+    .d-btn-green  { background: var(--green); color: #fff; }
+    .d-btn-green:hover:not(:disabled) { filter: brightness(1.1); }
+    .d-btn-ghost  { background: transparent; color: var(--muted); border: 1px solid var(--border-md); }
+    .d-btn-ghost:hover:not(:disabled) { background: var(--card-2); color: var(--text); }
+    .d-btn-danger { background: transparent; color: var(--danger); border: 1px solid rgba(239,68,68,.25); }
+    .d-btn-danger:hover:not(:disabled) { background: rgba(239,68,68,.1); }
+    .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .mode-tab {
+      background: transparent; border: 1px solid var(--border);
+      border-radius: var(--r-sm); padding: 9px 10px;
+      color: var(--muted); font-size: 0.78rem; font-weight: 600;
+      cursor: pointer; text-align: left;
+      display: flex; flex-direction: column; gap: 2px;
+      transition: all .15s;
+    }
+    .mode-tab:hover { background: var(--card-2); color: var(--text); }
+    .mode-tab.active { background: var(--green-dim); border-color: rgba(56,86,45,.3); color: var(--text); }
+    .mode-tab .tab-label { font-size: 0.82rem; font-weight: 700; }
+    .mode-tab .tab-sub   { font-size: 0.67rem; color: var(--dim); }
+    .mode-tab.active .tab-sub { color: var(--green); opacity: .8; }
+    .perm-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px;
+    }
+    .perm-row-label { font-size: 0.78rem; font-weight: 500; color: var(--muted); }
+    .toggle-track {
+      position: relative; flex-shrink: 0;
+      width: 36px; height: 20px; border-radius: 999px;
+      background: var(--card-2); border: 1px solid var(--border-md);
+      cursor: pointer; transition: all .2s;
+    }
+    .toggle-track input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .toggle-thumb {
+      position: absolute; top: 3px; left: 3px;
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--dim); transition: transform .2s, background .2s;
+      pointer-events: none;
+    }
+    .toggle-track:has(input:checked) { background: var(--green-dim); border-color: rgba(56,86,45,.4); }
+    .toggle-track:has(input:checked) .toggle-thumb { transform: translateX(16px); background: var(--green); }
+    .info-grid { display: flex; flex-direction: column; gap: 4px; }
+    .info-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 8px; background: var(--card);
+      border: 1px solid var(--border); border-radius: var(--r-xs);
+    }
+    .info-label { font-size: 0.67rem; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
+    .info-value { font-size: 0.76rem; font-weight: 600; }
+    .pending-notice {
+      padding: 9px 12px; background: rgba(245,158,11,.06);
+      border: 1px solid rgba(245,158,11,.25); border-radius: var(--r-sm);
+      font-size: 0.78rem; color: var(--amber); text-align: center; line-height: 1.5;
+    }
+    .sync-option {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 10px 12px; border-radius: var(--r-sm);
+      background: var(--card); border: 1px solid var(--border);
+      cursor: pointer; transition: border-color .15s;
+    }
+    .sync-option.active { border-color: rgba(56,86,45,.35); background: var(--green-dim); }
+    .sync-option-radio {
+      width: 16px; height: 16px; border-radius: 50%;
+      border: 2px solid var(--dim); flex-shrink: 0; margin-top: 2px;
+      transition: border-color .15s; position: relative;
+    }
+    .sync-option.active .sync-option-radio { border-color: var(--green); }
+    .sync-option.active .sync-option-radio::after {
+      content: ''; position: absolute; top: 50%; left: 50%;
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green); transform: translate(-50%,-50%);
+    }
+    .sync-option-text .so-title { font-size: 0.8rem; font-weight: 600; }
+    .sync-option-text .so-sub   { font-size: 0.68rem; color: var(--muted); margin-top: 1px; }
+
+    /* Join requests in drawer */
+    .req-entry {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .req-entry:last-child { border-bottom: none; }
+    .req-name { font-size: 0.8rem; font-weight: 600; }
+    .req-btns { display: flex; gap: 4px; flex-shrink: 0; }
+    .req-btn {
+      border: none; border-radius: var(--r-xs); padding: 4px 10px;
+      font-size: 0.72rem; font-weight: 700; cursor: pointer; transition: filter .15s;
+    }
+    .req-btn-allow { background: var(--green-dim); color: var(--green); }
+    .req-btn-allow:hover { filter: brightness(1.2); }
+    .req-btn-deny  { background: rgba(239,68,68,.1); color: var(--danger); }
+    .req-btn-deny:hover  { filter: brightness(1.2); }
+    .firebase-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green); box-shadow: 0 0 6px var(--green);
+      animation: pulse 2.4s ease-in-out infinite;
+      flex-shrink: 0;
+    }
+
+    /* ─── BOTTOM BAR ──────────────────────────────────────────── */
+    .bottom-bar {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      z-index: 50;
+      height: var(--bottom-h);
+      padding-bottom: var(--safe-bottom);
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center;
+      padding-left: 14px; padding-right: 14px;
+      gap: 10px;
+    }
+    .bb-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+    .bb-art {
+      width: 42px; height: 42px; border-radius: var(--r-sm);
+      background: var(--card); border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .bb-art svg { width: 18px; height: 18px; fill: var(--dim); }
+    .bb-track { min-width: 0; }
+    .bb-title { font-size: 0.8rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bb-sub   { font-size: 0.68rem; color: var(--muted); margin-top: 1px; }
+    .bb-center { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .bb-ctrl {
+      width: 38px; height: 38px; border-radius: 50%;
+      background: none; border: none; cursor: pointer;
+      color: var(--muted);
+      display: flex; align-items: center; justify-content: center;
+      transition: color .15s;
+    }
+    .bb-ctrl:hover:not(:disabled) { color: var(--text); }
+    .bb-ctrl:disabled { opacity: .3; cursor: not-allowed; }
+    .bb-ctrl svg { width: 18px; height: 18px; fill: currentColor; }
+    .bb-play {
+      width: 44px; height: 44px; background: var(--green); color: #fff;
+      border-radius: 50%; border: none; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: filter .15s, transform .15s;
+    }
+    .bb-play:hover:not(:disabled) { filter: brightness(1.15); transform: scale(1.05); }
+    .bb-play:disabled { opacity: .35; cursor: not-allowed; transform: none; }
+    .bb-play svg { width: 18px; height: 18px; fill: currentColor; }
+    .bb-right { flex-shrink: 0; }
+    .bb-sync { display: flex; align-items: center; gap: 5px; font-size: 0.68rem; font-weight: 600; }
+    .bb-sync .sdot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .bb-sync.waiting { color: var(--amber); }
+    .bb-sync.ready   { color: var(--green); }
+
+    /* ─── TOASTS ──────────────────────────────────────────────── */
+    #toast-container {
+      position: fixed; right: 12px;
+      bottom: calc(var(--bottom-h) + var(--safe-bottom) + 8px);
+      display: grid; gap: 5px; z-index: 999;
+    }
+    .toast {
+      min-width: 180px; max-width: 260px;
+      padding: 9px 13px; border-radius: var(--r-md);
+      background: var(--card-2); border: 1px solid var(--border-md);
+      font-size: 0.78rem; font-weight: 500;
+      box-shadow: 0 4px 24px rgba(0,0,0,.5);
+      animation: toastIn .22s ease;
+    }
+    .toast.success { border-color: rgba(56,86,45,.3); color: var(--green); }
+    .toast.error   { border-color: rgba(239,68,68,.3); color: var(--danger); }
+    .toast.info    { color: var(--muted); }
+
+    /* ─── UTILITY ─────────────────────────────────────────────── */
+    .hidden { display: none !important; }
+    ::-webkit-scrollbar { width: 3px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 99px; }
+
+    /* ─── DESKTOP ≥768px ──────────────────────────────────────── */
+  </style>
+<link rel="stylesheet" href="theme.css?v=stage15"></head>
+<body class="lobby">
+<div id="waveIntro" role="status"><span class="waveLoader" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><strong>SyncWave</strong><span>Loading…</span></div>
+<script>
+  const intro=document.getElementById('waveIntro');
+  function finishIntro(){
+    if(!intro.isConnected || intro.classList.contains('leaving'))return;
+    intro.classList.add('leaving');
+    setTimeout(()=>intro.remove(),240);
+  }
+  setTimeout(finishIntro,6000);
+</script>
+<div role="status" id="networkNote" hidden></div><main id="home">
+  <div class="brand"><img src="SyncWave-Logo.png" width="36" height="36" alt="">SyncWave<button type="button" class="lightSwitch" aria-label="Night mode"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/><g><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg></button><button id="guide" onclick="document.getElementById('steps').showModal()">How it works</button></div>
+
+  <aside id="upgrade" hidden role="status">New version available <button id="refreshApp">Update now</button><button id="later">Later</button></aside><div class="stage">
+    <section class="intro">
+      <h1>Press play.<br><em>Together.</em></h1>
+      <p>Share a room, queue your favourite videos and watch YouTube in sync.</p>
+      <div id="setup">    <!-- Room Setup -->
+    <div class="drawer-section">
+      
+      <div class="drawer-sub">
+        <div class="mode-tabs">
+          <button class="mode-tab active" id="hostMode" type="button">
+            <span class="tab-label">Create Room</span>
+            
+          </button>
+          <button class="mode-tab" id="guestMode" type="button">
+            <span class="tab-label">Join Room</span>
+            
+          </button>
+        </div>
+
+        <!-- Host actions -->
+        <div id="hostActions">
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <label for="hostNameInput">Display name</label><input class="d-input" id="hostNameInput" type="text" maxlength="24" placeholder="Enter your name" />
+            <label class="perm-row">
+              <span class="perm-row-label">Require join approval</span>
+              <span class="toggle-track">
+                <input type="checkbox" id="requirePermissionToggle" />
+                <span class="toggle-thumb"></span>
+              </span>
+            </label>
+            <button class="d-btn d-btn-green" id="createRoomButton" type="button">Create room</button>
+          </div>
+        </div>
+
+        <!-- Guest actions -->
+        <div class="hidden" id="guestActions">
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <label for="guestNameInput">Display name</label><input class="d-input" id="guestNameInput" type="text" maxlength="24" placeholder="Enter your name" />
+            <input class="d-input" aria-label="Room ID" id="joinRoomInput" type="text" maxlength="16" placeholder="Room ID e.g. WAVE-4291" />
+            <button class="d-btn d-btn-green" id="joinRoomButton" type="button">Join Room</button>
+            <div class="pending-notice hidden" id="pendingNotice">⏳ Waiting for host approval…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+</div>
+      <small id="connection" role="status">Connecting to room service…</small>
+    </section>
+    <div class="art" aria-hidden="true">
+      <div class="disc"></div>
+      <svg class="cover" aria-hidden="true" viewBox="0 0 400 400">
+        <defs>
+          <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#597b74"/><stop offset=".42" stop-color="#dcd9a8"/><stop offset=".74" stop-color="#f3ab76"/></linearGradient>
+          <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#f9cf90"/><stop offset="1" stop-color="#7a976d"/></linearGradient>
+          <filter id="grain"><feTurbulence baseFrequency=".64" numOctaves="3" stitchTiles="stitch"/></filter>
+        </defs>
+        <rect width="400" height="400" fill="url(#sky)"/>
+        <g fill="#ffedd4"><circle cx="71" cy="62" r="0.4"/><circle cx="313" cy="114" r="0.6"/><circle cx="359" cy="30" r="1.5"/><circle cx="333" cy="88" r="1.6"/><circle cx="40" cy="59" r="0.8"/><circle cx="25" cy="81" r="1.3"/><circle cx="91" cy="141" r="1.4"/><circle cx="375" cy="110" r="1.5"/><circle cx="24" cy="147" r="0.4"/><circle cx="301" cy="67" r="0.8"/><circle cx="215" cy="48" r="0.6"/><circle cx="57" cy="149" r="1.2"/><circle cx="373" cy="144" r="0.4"/><circle cx="357" cy="83" r="1.3"/><circle cx="171" cy="66" r="0.6"/><circle cx="201" cy="79" r="1.6"/><circle cx="333" cy="131" r="0.6"/><circle cx="143" cy="69" r="1.4"/><circle cx="354" cy="47" r="1.0"/><circle cx="25" cy="87" r="1.2"/><circle cx="16" cy="107" r="0.8"/><circle cx="259" cy="72" r="1.2"/><circle cx="209" cy="101" r="1.4"/><circle cx="94" cy="78" r="1.3"/><circle cx="191" cy="101" r="1.3"/><circle cx="12" cy="76" r="1.3"/><circle cx="304" cy="143" r="1.2"/><circle cx="269" cy="110" r="1.6"/><circle cx="344" cy="135" r="1.0"/><circle cx="45" cy="23" r="1.1"/><circle cx="182" cy="25" r="1.0"/><circle cx="399" cy="103" r="0.4"/><circle cx="100" cy="131" r="0.7"/><circle cx="205" cy="1" r="0.5"/><circle cx="234" cy="49" r="0.6"/><circle cx="15" cy="139" r="1.0"/><circle cx="178" cy="45" r="0.9"/><circle cx="182" cy="161" r="0.7"/><circle cx="227" cy="9" r="0.5"/><circle cx="274" cy="34" r="1.6"/><circle cx="398" cy="165" r="1.5"/><circle cx="103" cy="167" r="1.5"/><circle cx="51" cy="13" r="0.7"/><circle cx="210" cy="31" r="0.6"/><circle cx="300" cy="117" r="0.4"/><circle cx="61" cy="127" r="1.5"/><circle cx="268" cy="34" r="1.3"/><circle cx="145" cy="121" r="1.1"/><circle cx="372" cy="16" r="1.4"/><circle cx="365" cy="90" r="1.6"/><circle cx="56" cy="155" r="0.8"/><circle cx="61" cy="4" r="0.6"/><circle cx="256" cy="89" r="1.4"/><circle cx="32" cy="87" r="0.5"/><circle cx="87" cy="161" r="1.5"/><circle cx="305" cy="111" r="1.5"/><circle cx="137" cy="45" r="0.4"/><circle cx="39" cy="48" r="0.9"/><circle cx="347" cy="30" r="0.7"/><circle cx="273" cy="65" r="1.1"/><circle cx="34" cy="46" r="0.4"/><circle cx="141" cy="24" r="1.3"/><circle cx="240" cy="158" r="0.7"/><circle cx="206" cy="88" r="0.5"/><circle cx="376" cy="134" r="0.6"/><circle cx="19" cy="60" r="1.0"/><circle cx="319" cy="8" r="0.7"/><circle cx="104" cy="125" r="1.4"/><circle cx="195" cy="12" r="1.6"/><circle cx="352" cy="107" r="1.1"/><circle cx="129" cy="63" r="0.7"/><circle cx="57" cy="68" r="0.5"/><circle cx="340" cy="144" r="0.6"/><circle cx="91" cy="165" r="0.9"/><circle cx="29" cy="7" r="1.1"/><circle cx="81" cy="154" r="0.8"/></g>
+        <circle cx="232" cy="202" r="65" fill="#ffe1b8"/>
+        <path fill="#939970" d="M0 158L82 219 113 202 190 247 218 251 312 205 400 169V300H0Z"/>
+        <path fill="#697e57" d="M0 186Q60 192 128 249L190 270 266 252 350 206 400 187V300H0Z"/>
+        <path fill="#405e47" d="M0 215L44 228 75 252 176 278 282 267 350 236 400 219V300H0Z"/>
+        <path fill="url(#lake)" d="M0 279H400V400H0Z"/>
+        <g stroke="#ffe0b8" stroke-linecap="round"><path opacity=".2" d="M223 280h48"/><path opacity=".2" d="M209 282h4"/><path opacity=".5" d="M232 284h32"/><path opacity=".5" d="M220 286h38"/><path opacity=".8" d="M200 288h26"/><path opacity=".7" d="M208 290h48"/><path opacity=".2" d="M236 292h28"/><path opacity=".3" d="M203 294h43"/><path opacity=".7" d="M209 296h36"/><path opacity=".6" d="M204 298h20"/><path opacity=".6" d="M225 300h14"/><path opacity=".7" d="M242 302h36"/><path opacity=".9" d="M236 304h35"/><path opacity=".4" d="M226 306h16"/><path opacity=".9" d="M217 308h25"/><path opacity=".3" d="M216 310h46"/><path opacity=".5" d="M237 312h14"/><path opacity=".3" d="M195 314h28"/><path opacity=".7" d="M207 316h7"/><path opacity=".4" d="M204 318h39"/><path opacity=".7" d="M230 320h4"/><path opacity=".7" d="M241 322h5"/><path opacity=".3" d="M224 324h47"/><path opacity=".2" d="M232 326h8"/><path opacity=".3" d="M228 328h8"/><path opacity=".4" d="M208 330h36"/><path opacity=".6" d="M212 332h30"/><path opacity=".7" d="M212 334h47"/><path opacity=".2" d="M206 336h36"/><path opacity=".7" d="M235 338h22"/><path opacity=".2" d="M207 340h19"/><path opacity=".2" d="M199 342h24"/><path opacity=".6" d="M193 344h24"/><path opacity=".3" d="M198 346h32"/><path opacity=".7" d="M203 348h14"/><path opacity=".9" d="M210 350h30"/><path opacity=".8" d="M214 352h12"/></g>
+        <path fill="#263f32" d="M0 247Q71 288 160 292L52 297 128 310 0 328ZM400 258L305 291 346 297 272 308 400 327Z"/>
+        <path fill="#142c22" d="M0 305L157 335 90 343 209 370 400 303V400H0Z"/>
+        <g fill="#142c22"><path transform="translate(0 310.0) scale(1.04)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(5 311.6) scale(0.93)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(10 313.2) scale(0.84)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(15 314.8) scale(0.98)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(20 316.4) scale(0.73)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(25 318.0) scale(0.77)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(30 319.6) scale(0.51)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(35 321.2) scale(0.73)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(40 322.8) scale(0.56)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(45 324.4) scale(0.66)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(50 326.0) scale(0.63)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(55 327.6) scale(0.37)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(60 329.2) scale(0.24)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(65 330.8) scale(0.23)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(70 332.4) scale(0.3)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(75 334.0) scale(0.34)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(80 335.6) scale(0.5)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(85 337.2) scale(0.23)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(90 338.8) scale(0.43)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(95 340.4) scale(0.18)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(100 342.0) scale(0.31)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(105 343.6) scale(0.3)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(110 345.2) scale(0.24)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(115 346.8) scale(0.22)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(120 348.4) scale(0.5)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(125 350.0) scale(0.45)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(130 351.6) scale(0.35)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(135 353.2) scale(0.25)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(275 350.0) scale(0.47)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(279 348.72) scale(0.39)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(283 347.44) scale(0.19)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(287 346.16) scale(0.36)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(291 344.88) scale(0.28)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(295 343.6) scale(0.39)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(299 342.32) scale(0.23)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(303 341.04) scale(0.44)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(307 339.76) scale(0.42)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(311 338.48) scale(0.49)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(315 337.2) scale(0.18)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(319 335.92) scale(0.4)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(323 334.64) scale(0.44)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(327 333.36) scale(0.43)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(331 332.08) scale(0.38)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(335 330.8) scale(0.28)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(339 329.52) scale(0.36)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(343 328.24) scale(0.22)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(347 326.96) scale(0.31)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(351 325.68) scale(0.37)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(355 324.4) scale(0.43)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(359 323.12) scale(0.67)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(363 321.84) scale(0.47)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(367 320.56) scale(0.59)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(371 319.28) scale(0.8)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(375 318.0) scale(0.71)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(379 316.72) scale(0.66)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(383 315.44) scale(0.63)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(387 314.16) scale(0.76)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(391 312.88) scale(0.89)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(395 311.6) scale(1.08)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/><path transform="translate(399 310.32) scale(0.93)" d="M0 -100L-9 -61 -5 -63 -15 -34 -9 -38 -19 0H19L9 -38 15 -34 5 -63 9 -61Z"/></g>
+        <g fill="#fff8de"><text x="26" y="48" font-family="Display,serif" font-size="30" letter-spacing="-1">SyncWave</text><text x="28" y="69" font-family="Sans" letter-spacing="3" font-size="9">SESSION 01</text><path d="M344 39h30m-30 5h30m-30 5h30" stroke="currentColor" style="color:#fff8de" stroke-width="2"/></g><rect width="400" height="400" filter="url(#grain)" opacity=".15"/>
+        <g fill="none" stroke="#fff0df" stroke-width="2.2" stroke-linecap="round"><path d="M88 137q7 -1 11 5q2 -7 10 -9M115 115q6 0 9 4q3 -6 9 -7M137 142q5 -1 8 3q2 -5 7 -6"/></g>
+      </svg>
+      <span class="spark">✦</span><span class="spark second">✦</span>
+    </div>
+  </div>
+  <div class="foot"><span>Made with <b>♥</b> by Ahsan Raza</span><span>SyncWave &nbsp; / &nbsp; 05</span></div>
+</main><dialog id="installHelp"><h2>Install SyncWave</h2><p><b>Android</b> · In Chrome, open the menu and choose Install app or Add to Home screen.</p><p><b>iPhone or iPad</b> · In Safari, tap Share, then Add to Home Screen.</p><p><b>Laptop</b> · Look for Install in the Chrome or Edge menu or address bar.</p><p>If installation isn’t available, you can still join in your browser.</p><form method="dialog"><button>Got it</button></form></dialog><dialog id="steps" aria-labelledby="guideTitle"><h2 id="guideTitle">How it works</h2><ol><li>Enter your name and create a room.</li><li>Invite friends with the link, QR code or room ID.</li><li>Paste a YouTube link and press play. Everyone follows the host.</li></ol><form method="dialog"><button>Got it</button></form></dialog>
+
+<div id="toast-container"></div>
+
+<!-- ═══ DRAWER OVERLAY ═══════════════════════════════════════════ -->
+<div class="drawer-overlay" id="drawerOverlay"></div>
+
+<div id="app">
+
+  <!-- ═══ DRAWER / SIDEBAR ══════════════════════════════════════ -->
+  <nav class="drawer" id="drawer" inert role="dialog" aria-label="Side menu">
+
+    <!-- Drawer header: user identity -->
+    <div class="drawer-header">
+      <div class="drawer-avatar" id="drawerAvatar">G</div>
+      <div class="drawer-user-info">
+        <div class="drawer-user-name" id="drawerUserName">Guest</div>
+        <div class="drawer-user-role" id="drawerUserRole">Not connected</div>
+      </div>
+      <button class="drawer-close" id="drawerClose" aria-label="Close menu">×</button>
+    </div>
+
+<div id="approvalSlot" class="drawer-section"></div>    <!-- Join Requests (host only) -->
+    <div class="drawer-section hidden" id="joinRequestsPanel">
+      <div class="drawer-section-title">
+        Join Requests <span style="background:var(--amber);color:#fff;border-radius:999px;font-size:.62rem;font-weight:700;padding:1px 6px;margin-left:4px" id="reqBadge">0</span>
+      </div>
+      <div class="drawer-sub">
+        <div id="joinRequestList"></div>
+      </div>
+    </div>
+
+    <!-- Room Info -->
+    <div class="drawer-section">
+      <button class="drawer-item" id="drawerRoomInfoBtn">
+        <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+        Room Info
+      </button>
+      <div class="drawer-sub" id="drawerRoomInfo">
+        <div class="info-grid">
+          <div class="info-row"><span class="info-label">Room</span><span class="info-value" id="roomIdLabel">—</span></div>
+          <div class="info-row"><span class="info-label">Role</span><span class="info-value" id="roleLabel">Waiting</span></div>
+          <div class="info-row"><span class="info-label">Viewers</span><span class="info-value" id="viewerCount">0</span></div>
+          <div class="info-row"><span class="info-label">You</span><span class="info-value" id="userNameLabel">Guest</span></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="d-btn d-btn-ghost hidden" id="copyRoomButton" type="button" style="flex:1">Copy Invite</button>
+          <button class="d-btn d-btn-danger hidden" id="leaveRoomButton" type="button" style="flex:1">Leave</button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Sync Settings -->
+    <div class="drawer-section">
+      <button class="drawer-item" id="drawerSyncBtn">
+        <svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+        Sync Settings
+      </button>
+      <div class="drawer-sub hidden" id="drawerSyncSettings">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="sync-option active" data-preset="smooth">
+            <div class="sync-option-radio"></div>
+            <div class="sync-option-text"><div class="so-title">Smooth</div><div class="so-sub">Best for weaker networks</div></div>
+          </div>
+          <div class="sync-option" data-preset="balanced">
+            <div class="sync-option-radio"></div>
+            <div class="sync-option-text"><div class="so-title">Balanced</div><div class="so-sub">Balanced sync and stability</div></div>
+          </div>
+          <div class="sync-option" data-preset="tight">
+            <div class="sync-option-radio"></div>
+            <div class="sync-option-text"><div class="so-title">Tight</div><div class="so-sub">Better sync on fast Wi-Fi</div></div>
+          </div>
+          <div class="sync-option" data-preset="ultra">
+            <div class="sync-option-radio"></div>
+            <div class="sync-option-text"><div class="so-title">Ultra Tight</div><div class="so-sub">Most aggressive sync</div></div>
+          </div>
+        </div>
+        <!-- Hidden select for JS compatibility -->
+        <select class="hidden" id="syncPresetSelect">
+          <option value="smooth">Smooth</option>
+          <option value="balanced" selected>Balanced</option>
+          <option value="tight">Tight</option>
+          <option value="ultra">Ultra Tight</option>
+        </select>
+        <div class="hidden" id="syncPresetLabel"></div>
+        <div class="hidden" id="syncPresetNote"></div>
+        <!-- Sync playback + volume toggles -->
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px">
+          <label class="perm-row">
+            <div>
+              <div style="font-size:.8rem;font-weight:600;color:var(--text)">Require Permission</div>
+              <div style="font-size:.68rem;color:var(--muted)">Approve join requests</div>
+            </div>
+            <span class="toggle-track">
+              <input type="checkbox" checked />
+              <span class="toggle-thumb"></span>
+            </span>
+          </label>
+          <div style="font-size:.68rem;color:var(--green);margin-top:2px">● Changes apply in real-time</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Volume Control -->
+    <div class="drawer-section">
+      <button class="drawer-item" id="drawerVolBtn">
+        <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+        Volume Control
+      </button>
+      <div class="drawer-sub hidden" id="drawerVolControl">
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="cc-vol-group">
+            <label style="min-width:70px">🔊 My Vol</label>
+            <input type="range" class="cc-vol-slider" id="hostVolSlider" min="0" max="100" value="100" style="width:120px" />
+            <span class="cc-vol-val" id="hostVolVal">100</span>
+          </div>
+          <div class="cc-vol-group" id="guestVolCtrlRow">
+            <label style="min-width:70px">🎧 Guest Vol</label>
+            <input type="range" class="cc-vol-slider" id="guestVolCtrl" min="0" max="100" value="100" style="width:120px" />
+            <span class="cc-vol-val" id="guestVolCtrlVal">100</span>
+          </div>
+          <div class="cc-vol-group">
+            <label style="min-width:70px">🎞 Quality</label>
+            <select class="d-input" id="qualitySelect" style="flex:1;padding:4px 8px">
+              <option value="auto">Auto</option>
+              <option value="hd1080">1080p</option>
+              <option value="hd720">720p</option>
+              <option value="large">480p</option>
+              <option value="medium">360p</option>
+              <option value="small">240p</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <button id="installWave" hidden type="button"><svg width="16" height="16" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.7" fill="none" aria-hidden="true"><path d="M10 1v12m-5-5 5 5 5-5M2 13v5h16v-5"/></svg>Install</button>
+    <div style="margin-top:auto;padding:14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px">
+      <div style="font-family:'Syne',sans-serif;font-size:.9rem;font-weight:800;letter-spacing:-.02em">
+        <span style="color:var(--green)">Sync</span>Wave
+      </div>
+      <div class="firebase-dot" style="margin-left:4px"></div>
+      <span style="font-size:.68rem;color:var(--green)">Live</span>
+      <span style="font-size:.68rem;color:var(--dim);margin-left:auto">v1.0.0</span>
+    </div>
+  </nav>
+
+  <!-- ═══ MAIN APP ═══════════════════════════════════════════════ -->
+  <div class="app-main">
+
+    <!-- Header -->
+    <header class="header">
+      <button class="header-menu-btn" id="menuBtn" aria-label="Open menu">
+        <svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+      </button>
+      <div class="header-title">SyncWave</div>
+      <div class="header-right"><button type="button" class="lightSwitch" aria-label="Night mode"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/><g><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g></svg></button>
+        <button type="button" class="viewer-chip" id="viewerChip" title="People and host controls" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+          <span id="headerViewerCount">0</span> watching
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+        </button>
+        <div class="role-badge hidden" id="roleBadge">Host</div>
+      </div>
+    </header>
+
+    <div class="room-bar hidden" id="roomBar">
+      <span class="room-bar-id" id="roomBarId">—</span>
+      <button type="button" id="showQR" class="hidden" aria-haspopup="dialog" aria-label="Show room QR code"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 11v4h3v4m3-8v4m-7 3h2M17 18h2"/></svg>QR</button>
+      <button class="room-bar-copy" id="roomBarCopy" title="Copy invite link">Invite</button>
+      <span id="activeUserChip" hidden></span>
+    </div>
+    <dialog class="people" id="peopleDialog" aria-labelledby="peopleTitle">
+      <header><h2 id="peopleTitle">In this room</h2><button id="peopleClose" aria-label="Close">×</button></header>
+      <ul id="roomPeople"></ul><p id="peopleNote"></p>
+    </dialog>
+    <dialog class="people" id="confirmHost" aria-labelledby="handoffTitle">
+      <h2 id="handoffTitle">Transfer control?</h2>
+      <p><strong id="handoffName"></strong> will control playback, the queue, guest approvals and Concert Mode. You’ll stay as a guest.</p>
+      <p role="alert" id="handoffProblem"></p>
+      <footer><button id="cancelTransfer" autofocus>Cancel</button><button id="doTransfer">Make host</button></footer>
+    </dialog>
+    <!-- Scrollable content -->
+    <div class="scroll-body" id="scrollBody"><section class="screen">
+
+      <!-- Video -->
+      <div class="video-section">
+        <div class="video-wrap" id="videoWrap">
+          <div id="player"></div><button class="shrink" type="button" onclick="this.parentElement.classList.remove('expanded')">Exit fullscreen</button>
+          <video id="roomMedia" playsinline preload="auto" hidden></video>
+          <div id="audioArt" hidden aria-hidden="true"><div class="mini-vinyl"></div></div>
+          <div id="playerBlocker"></div>
+          <div id="overlay">
+            <div class="mini-vinyl" aria-hidden="true"></div>
+            <h3 id="overlayTitle">Ready when you are</h3>
+            <p id="overlayText">Create or join a room to start watching together.</p>
+            <a class="d-btn d-btn-green sp-btn-link hidden" id="overlayAction" href="#" target="_blank" rel="noopener noreferrer">Open on YouTube</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- Now Playing -->
+
+<div id="lightField" hidden role="button" tabindex="0" aria-label="Show light controls" aria-controls="lightDock"></div>
+  <div id="lightWait" hidden role="status">
+    <div class="lightOrbit" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <small id="lightRoom"></small>
+    <strong id="lightClock">Ready</strong>
+    <span id="lightMessage">Waiting for the host</span>
+  </div>
+<div id="lightDock" hidden role="group" aria-label="Light controls">
+  <button id="lightExit"><svg class="roomIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>Exit lights</button>
+  <button id="lightEdit"><svg class="roomIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8h4m6 0h8M3 16h8m6 0h4"/><circle cx="10" cy="8" r="3"/><circle cx="14" cy="16" r="3"/></svg>Settings</button>
+  <button id="lightEnd" hidden>Stop show</button>
+</div>
+<div id="lightAudio" hidden>
+  <button id="lightView" hidden>Audio only</button>
+  <button id="lightPlay" hidden>Play</button>
+  <button id="lightSync">Sync now</button>
+</div>
+<dialog id="lightPanel" aria-labelledby="lightTitle">
+<header><h2 id="lightTitle">Concert Mode</h2><button id="lightClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
+<div id="lightPreview">
+  <div><small id="lightBadge">Preview</small><strong id="lightName">Solid</strong></div>
+  <div id="lightArt" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</div>
+<div id="lightNotice" hidden role="status"></div>
+<div id="lightProblem" hidden role="alert"></div>
+<div id="lightHost">
+  <input type="hidden" id="lightMode" value="Rainbow">
+  <div id="lightEffects" role="group" aria-label="Effect"></div>
+  <div id="lightPalette">
+    <div class="lightRow"><span id="lightColourLabel">Colour</span><span id="lightHex"></span></div>
+    <div id="lightSwatches" role="group" aria-labelledby="lightColourLabel">
+      <label id="lightPicker"><input type="color" id="lightColor" aria-label="Custom colour" value="#8052eb"></label>
+    </div>
+  </div>
+</div>
+<div id="lightOutput">
+  <div class="lightRow">On this device</div>
+  <div id="lightChoices" role="group" aria-label="On this device">
+    <button id="lightMusic" aria-pressed="true">Video</button>
+    <button id="lightListen" aria-pressed="false">Audio only</button>
+  </div>
+  <small id="lightDeskHint"></small>
+</div>
+<details id="lightMore">
+  <summary>More options</summary>
+  <label class="lightRow">Steady colour<input type="checkbox" id="lightStill"></label>
+  <div id="lightAdvanced">
+  <label class="lightRow" id="lightDeskRow">Control from room<input type="checkbox" id="lightDesk"></label>
+  <label class="lightRow" for="lightPower">Intensity <output id="lightPct">80%</output></label>
+  <input type="range" min="5" max="100" value="80" id="lightPower">
+  <div id="lightTempo" class="lightRow">Speed
+    <input type="hidden" id="lightSpeed" value="7">
+    <div id="lightSpeeds" role="group" aria-label="Speed"><button data-speed="12">Slow</button><button data-speed="7">Medium</button><button data-speed="4">Fast</button></div>
+  </div>
+
+
+  <details><summary>Phone colours <span id="lightCount">0</span></summary><section id="lightPeople"></section></details>
+  </div>
+</details>
+<button id="lightJoin">Join lights</button>
+<div class="lightActions" id="lightActions">
+  <button id="lightSend">Start show</button><button id="lightStop">Stop</button>
+</div>
+</dialog>
+
+      <dialog id="audioChoice" aria-labelledby="audioHeading">
+  <h2 id="audioHeading">Audio only</h2>
+  <p>YouTube needs a visible player. Choose a matching audio or video file to listen without video. Your file stays on this device and follows the room clock.</p>
+  <p id="audioTrack"></p>
+  <p id="audioError" role="status"></p>
+  <input id="audioFile" type="file" accept="audio/*,video/*" hidden>
+  <button id="chooseAudio">Choose file</button>
+  <button id="cancelAudio">Cancel</button>
+</dialog>
+      <div class="now-playing-row">
+        <div class="modeRow"><div class="mediaSwitch" role="group" aria-label="Playback on this device">
+  <button type="button" data-view="video" aria-pressed="true"><svg class="roomIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>Video</button>
+  <button type="button" data-view="audio" aria-pressed="false"><svg class="roomIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 10v4m4.5-8v12M12 3v18m4.5-14v10M21 9v6"/></svg>Audio only</button>
+</div>
+        <div class="sync-pill waiting" id="syncStatus"><span class="sdot"></span><span>Waiting</span></div></div>
+        <button type="button" class="np-title" id="videoTitle" aria-expanded="false">No video loaded yet</button>
+        <div class="np-sub" id="controlHelp">Create or join a room to start watching.</div>
+
+      </div>
+
+      <!-- Host progress + seek controls -->
+      <div class="host-ctrl hidden" id="customController">
+        <div class="cc-progress-row">
+          <span class="cc-time" id="ccCurrentTime">0:00</span>
+          <div class="cc-bar-track" id="ccBarTrack">
+            <div class="cc-bar-fill" id="ccBarFill"></div>
+            <div class="cc-bar-thumb" id="ccBarThumb"></div>
+          </div>
+          <span class="cc-time" id="ccDuration">0:00</span>
+        </div>
+        <div class="cc-extras">
+          <div class="cc-seek-btns">
+            
+            
+          </div>
+          
+        </div>
+      </div>
+
+
+      <!-- Playback Controls -->
+      <div class="playback-controls">
+        <div class="pb-left"><button class="cc-seek-btn" id="ccForward" aria-label="Forward 10 seconds"><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 3v5h-5M19 8A9 9 0 1 0 20.8 17"/><text x="12" y="17" text-anchor="middle" fill="currentColor" stroke="none" font-size="8" font-weight="700">10</text></svg></button><button class="cc-seek-btn" id="ccRewind" aria-label="Rewind 10 seconds"><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v5h5M5 8a9 9 0 1 1-1.8 9"/><text x="12" y="17" text-anchor="middle" fill="currentColor" stroke="none" font-size="8" font-weight="700">10</text></svg></button>
+          <button class="ctrl-btn" id="prevButton" disabled title="Previous">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+          </button>
+          <button class="play-main" id="playPauseButton" aria-label="Play or pause" disabled>
+            <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+          <button class="ctrl-btn" id="nextButton" aria-label="Next track" disabled title="Next">
+            <svg viewBox="0 0 24 24"><path d="M5 5v14l10-7zM16 5h3v14h-3z"/></svg>
+          </button>
+        </div>
+        <!-- Guest volume bar -->
+      <div class="guest-vol-row" id="guestVolBar">
+        <label for="guestVolSlider">Volume</label>
+        <input type="range" class="cc-vol-slider" id="guestVolSlider" min="0" max="100" value="100" style="width:100px" />
+        <span class="cc-vol-val" id="guestVolVal">100</span>
+        <button class="cc-seek-btn" id="guestFullscreen" style="margin-left:auto"><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 4h5v5M20 15v5h-5M4 15v5h5"/></svg><span>Fullscreen</span></button>
+      </div>
+
+        <div class="pb-right">
+          <button type="button" id="syncNowButton" aria-label="Sync now" title="Host checks all devices. Guests check this device."><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v5h-5M4 19v-5h5M19.6 10a8 8 0 0 0-14-3M4.4 14a8 8 0 0 0 14 3"/></svg>Sync now</button>
+          <button class="cc-seek-btn" id="ccFullscreen" style="margin-left:auto"><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5M15 4h5v5M20 15v5h-5M4 15v5h5"/></svg><span>Fullscreen</span></button>
+        </div>
+      </div>
+
+      <button id="mediaResume" hidden>Resume audio on this device</button>
+      <div id="readyLine" hidden role="status"></div>
+      <div class="roomExtras"><div id="lightBar"><button id="lightsOpen" disabled><i></i><span>Concert Mode</span></button><button type="button" id="concertOptions" aria-label="Concert settings" aria-haspopup="dialog" title="Concert settings" disabled><svg class="roomIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg></button><small id="lightState">Lights off</small></div>
+      <details id="timingPanel">
+          <summary>Device timing <span id="timingReadout">Waiting for playback</span></summary>
+          <p>Compares this player’s position with the room clock, including your adjustment. Speaker delay can differ.</p>
+          <div class="trimRow">
+            <button data-trim="-50">−50 ms</button>
+            <output id="trimLabel">0 ms</output>
+            <button data-trim="50">+50 ms</button>
+            <button data-trim="0">Reset</button>
+          </div>
+          <p>If this phone sounds late, tap +50 ms. If it sounds early, tap −50 ms. Saved only in this browser.</p>
+        </details>
+      </div>
+      <!-- Unlock sync -->
+      <div class="unlock-row hidden" id="unlockSyncRow">
+        <button class="d-btn d-btn-ghost" id="unlockSyncButton" type="button" style="border-radius:var(--r-sm)">Enable Guest Sync</button>
+      </div>
+
+    </section>
+    <aside class="room-tools">
+      <div class="switcher" role="group" aria-label="Room activity">
+        <button type="button" data-section="search" id="searchTab" aria-controls="searchSection" aria-pressed="false" hidden><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>Search</button>
+        <button type="button" data-section="queue" aria-controls="queueSection" aria-pressed="true"><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h17M3 11h10M3 17h8M16 14l5 3-5 3z"/></svg>Queue <span id="queuePill">0</span></button>
+        <button type="button" data-section="chat" aria-controls="chatSection" aria-pressed="false"><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11c0 4.4-3.8 8-8.5 8-1.4 0-2.6-.2-3.7-.7L3 20l1.5-5.1A7.6 7.6 0 0 1 3.4 11c0-4.4 3.9-8 8.6-8s8.5 3.6 8.5 8z"/></svg>Chat <span id="chatPill">0</span></button>
+      </div>
+      <section id="searchSection" hidden>
+        <div class="host-toolbar hidden" id="hostToolbar">
+          <div class="findInput">
+            <input id="videoUrlInput" type="search" aria-label="Search YouTube or paste a media link" placeholder="Search or paste a media link" autocomplete="off">
+            <button id="ytSearchBtn" type="button" title="Search YouTube" aria-label="Search YouTube"><svg class="roomIcon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg></button>
+          </div>
+          <small id="shareMediaNote" hidden>The full media link will be shared with everyone in the room.</small>
+          <button class="ht-btn ht-btn-ghost" id="queueVideoButton" type="button" hidden>+ Queue</button>
+          <button class="ht-btn" id="loadVideoButton" type="button" hidden>Load</button>
+        </div>
+        <div id="ytSearchPanel" class="yt-search-wrap hidden">
+          <div class="yt-results" id="ytResults" aria-live="polite"></div>
+          <div class="searchStart"><div class="recordStack" aria-hidden="true"><i class="mini-vinyl"></i></div>
+            <strong>Find your next track</strong><p>Search YouTube or paste a public YouTube, MP4, WebM or MP3 link.</p>
+          </div>
+        </div>
+      </section>
+      <!-- Queue collapsible -->
+      <div class="collapsible" id="queueSection">
+        <div class="collapsible-head" id="queueHead">
+          <div class="ch-left">
+            <span class="ch-title">Queue</span>
+            <span class="ch-count" id="queueCount">0</span>
+          </div>
+          <span class="ch-arrow" id="queueArrow">▼</span>
+        </div>
+        <div class="collapsible-body open" id="queueBody">
+          <div class="cb-inner">
+            <!-- Add to queue row -->
+            <div class="queue-add-row">
+              <input type="text" aria-label="Public media link to queue" id="queueUrlInput" placeholder="Paste a public media link…" />
+              <button class="queue-add-btn" id="addQueueButton" type="button">+ Add</button>
+            </div>
+
+            <div id="queueList"></div>
+            <div class="empty-state hidden" id="queueEmpty">Your queue is empty.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chat collapsible -->
+      <div class="collapsible" id="chatSection">
+        <div class="collapsible-head" id="chatHead">
+          <div class="ch-left">
+            <span class="ch-title">Chat</span>
+            <span class="ch-count" id="chatCount">0</span>
+          </div>
+          <span class="ch-arrow" id="chatArrow">▼</span>
+        </div>
+        <div class="collapsible-body open" id="chatBody">
+          <div class="cb-inner">
+            <div class="chat-feed" id="chatFeed"></div>
+            <div class="empty-state hidden" id="chatEmpty">No messages yet. Say hi!</div>
+            <div class="chat-form">
+              <input type="text" aria-label="Chat message" id="chatInput" maxlength="180" placeholder="Type a message…" />
+              <button class="chat-send-btn" id="sendChatButton" aria-label="Send message" disabled>
+                <svg viewBox="0 0 24 24"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </aside>
+      <!-- Bottom padding for safe area -->
+      <div style="height:8px"></div>
+    </div><!-- end scroll-body -->
+
+    <!-- Bottom bar -->
+    <footer class="bottom-bar">
+      <div class="bb-left">
+        <div class="bb-art">
+          <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+        </div>
+        <div class="bb-track">
+          <div class="bb-title" id="nowbarTitle">Nothing playing</div>
+          <div class="bb-sub" id="nowbarRole">Ready</div>
+        </div>
+      </div>
+      <div class="bb-center">
+        <button class="bb-ctrl" id="bbPrev" aria-label="Previous" disabled>
+          <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+        </button>
+        <button class="bb-play" id="nowbarPlayBtn" aria-label="Play or pause" disabled>
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button class="bb-ctrl" id="bbNext" aria-label="Next" disabled>
+          <svg viewBox="0 0 24 24"><path d="M5 5v14l10-7zM16 5h3v14h-3z"/></svg>
+        </button>
+      </div>
+      <div class="bb-right">
+        <div class="bb-sync waiting" id="nowbarSync"><span class="sdot"></span><span id="nowbarSyncTxt">Off</span></div>
+      </div>
+    </footer>
+
+  </div><!-- end app-main -->
+</div><!-- end #app -->
+
+<script>
+// ── DRAWER + COLLAPSIBLES UI ────────────────────────────────────
+(function() {
+  const menuBtn = document.getElementById('menuBtn');
+  const drawer  = document.getElementById('drawer');
+  const overlay = document.getElementById('drawerOverlay');
+  const closeBtn= document.getElementById('drawerClose');
+
+  function openDrawer()  { drawer.inert=false;document.querySelector('.app-main').inert=true;closeBtn.focus(); drawer.classList.add('open'); overlay.classList.add('open'); document.body.style.overflow='hidden'; }
+  function closeDrawer() { document.querySelector('.app-main').inert=false;if(drawer.classList.contains('open'))menuBtn.focus();drawer.inert=true; drawer.classList.remove('open'); overlay.classList.remove('open'); document.body.style.overflow=''; }
+
+  if (menuBtn)  menuBtn.addEventListener('click', openDrawer);
+  if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
+  if (overlay)  overlay.addEventListener('click', closeDrawer);
+
+  document.addEventListener('keydown', e => { if(e.key==='Escape') closeDrawer(); });
+  document.querySelectorAll('.collapsible-head').forEach(head=>{
+    head.tabIndex=0;
+    head.setAttribute('role','button');
+    head.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();head.click()}};
+  });
+  window.addEventListener('roomexit',closeDrawer);
+  // Drawer sub-panels toggle
+  function makeToggle(btnId, panelId) {
+    const btn   = document.getElementById(btnId);
+    const panel = document.getElementById(panelId);
+    if (!btn || !panel) return;
+    btn.addEventListener('click', function() {
+      panel.classList.toggle('hidden');
+    });
+  }
+  makeToggle('drawerRoomInfoBtn', 'drawerRoomInfo');
+  makeToggle('drawerSyncBtn', 'drawerSyncSettings');
+  makeToggle('drawerVolBtn', 'drawerVolControl');
+
+  // Keep search results, the queue and chat mounted between tabs.
+  const roomTools=document.querySelector('.room-tools');
+  function pick(name){
+    for(const tab of roomTools.querySelectorAll('[data-section]')){
+      const selected=tab.dataset.section===name;
+      tab.setAttribute('aria-pressed',String(selected));
+      document.getElementById(tab.getAttribute('aria-controls')).hidden=!selected;
+    }
+  }
+  for(const tab of roomTools.querySelectorAll('[data-section]')){
+    const name=tab.dataset.section;
+    tab.onclick=()=>pick(name);
+    const count=document.getElementById(name+'Count');
+    if(!count)continue;
+    const copy=()=>document.getElementById(name+'Pill').textContent=count.textContent;
+    new MutationObserver(copy).observe(count,{childList:true});
+    copy();
+  }
+  pick('queue');
+  window.addEventListener('roomexit',()=>pick('queue'));
+  const title=document.getElementById('videoTitle');
+  title.onclick=()=>title.setAttribute('aria-expanded',title.getAttribute('aria-expanded')!=='true');
+  const updateTitle=()=>{
+    title.setAttribute('aria-expanded','false');
+    document.querySelector('.screen').classList.toggle('empty',title.textContent==='No video loaded yet');
+  };
+  new MutationObserver(updateTitle).observe(title,{childList:true});
+  updateTitle();
+
+  // Sync preset radio options
+  document.querySelectorAll('.sync-option').forEach(function(opt) {
+    opt.addEventListener('click', function() {
+      document.querySelectorAll('.sync-option').forEach(function(o) { o.classList.remove('active'); });
+      opt.classList.add('active');
+      const preset = opt.dataset.preset;
+      const sel = document.getElementById('syncPresetSelect');
+      if (sel) { sel.value = preset; sel.dispatchEvent(new Event('change')); }
+    });
+  });
+
+  // Keep sync options in sync with select
+  const sel = document.getElementById('syncPresetSelect');
+  if (sel) {
+    sel.addEventListener('change', function() {
+      document.querySelectorAll('.sync-option').forEach(function(o) {
+        o.classList.toggle('active', o.dataset.preset === sel.value);
+      });
+    });
+  }
+
+  // Room bar copy button
+  const roomBarCopy = document.getElementById('roomBarCopy');
+  const copyRoomBtn = document.getElementById('copyRoomButton');
+  if (roomBarCopy && copyRoomBtn) {
+    roomBarCopy.addEventListener('click', function() { copyRoomBtn.click(); });
+  }
+
+  // Sync nowbarSync display
+  // Patch setStatus to also update bottom bar badge text
+  const origSetStatus = window._patchSetStatus;
+
+  // Fullscreen for cc controller
+  const ccFs = document.getElementById('ccFullscreen');
+  const gFs  = document.getElementById('guestFullscreen');
+  const videoWrap = document.getElementById('videoWrap');
+  function toggleFs() {
+    if (!document.fullscreenElement) { if(videoWrap.requestFullscreen)videoWrap.requestFullscreen().catch(()=>videoWrap.classList.toggle('expanded'));
+      else if(videoWrap.webkitRequestFullscreen)videoWrap.webkitRequestFullscreen();
+      else videoWrap.classList.toggle('expanded'); }
+    else document.exitFullscreen();
+  }
+  if (ccFs) ccFs.addEventListener('click', toggleFs);
+  if (gFs)  gFs.addEventListener('click', toggleFs);
+  document.addEventListener('fullscreenchange', function() {
+
+    if (ccFs) ccFs.querySelector('span').textContent = document.fullscreenElement ? 'Exit' : 'Fullscreen';
+    if (gFs) gFs.querySelector('span').textContent = document.fullscreenElement ? 'Exit' : 'Fullscreen';
+  });
+
+})();
+</script>
+
+<dialog id="shareQR" aria-labelledby="qrHeading">
+  <form method="dialog"><button aria-label="Close QR code" autofocus>×</button></form>
+  <h2 id="qrHeading">Scan to join</h2>
+  <p id="qrGuide">Open your phone camera and scan the code.</p>
+  <canvas id="qrCanvas" aria-label="QR code for this room"></canvas>
+  <div class="qrCodeLabel">Room <strong id="qrRoom"></strong></div>
+  <div class="qrActions"><button type="button" id="qrCopy">Copy link</button><a id="qrSave">Save QR</a></div>
+</dialog>
+<script type="module">
+import('./syncwave-app.js?v=stage15').then(finishIntro).catch(err=>{
+  finishIntro();
+  console.error(err);
+  window.addEventListener('online',()=>location.reload(),{once:true});
+  document.querySelector('#connection').textContent='Could not connect. Check your internet and reload the page.';
+  document.querySelectorAll('#setup button').forEach(b=>b.disabled=true);
+});
+</script>
+</body>
+</html>
